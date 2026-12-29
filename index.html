@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#050204">
+  <title>Crimson Vault</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Every element with data-px is drawn in the game's own bitmap font (see PixelFont in game.js).
+       data-px = glyph scale, data-ink = colour name. The plain text is the no-script fallback. -->
+  <main id="stage">
+    <canvas id="game" aria-label="Crimson Vault game view"></canvas>
+
+    <section id="hud" class="hud" hidden>
+      <div class="hud-left">
+        <span id="hud-distance" data-px="2" data-ink="gold">0 M</span>
+        <div class="hud-row">
+          <span id="hud-tier" data-px="1" data-ink="rose">TIER I</span>
+          <span id="hud-friends" class="friends" role="img" aria-label="Friends: 0 of 2"><i></i><i></i></span>
+        </div>
+      </div>
+      <div class="hud-right">
+        <div id="hud-gravity" class="gravity" role="img" aria-label="Gravity down">
+          <i class="up"></i><i class="down"></i>
+        </div>
+        <button id="btn-mute" class="icon-btn" type="button" aria-label="Mute sound"><i class="ico-sound"></i></button>
+        <button id="btn-pause" class="icon-btn" type="button" aria-label="Pause"><i class="ico-pause"></i></button>
+      </div>
+    </section>
+
+    <section id="boss-hud" class="boss-hud" hidden>
+      <div class="boss-row">
+        <span id="boss-name" data-px="1" data-ink="gold">BOSS</span>
+        <span id="reflect-lamp" class="lamp" aria-hidden="true"></span>
+      </div>
+      <div id="boss-pips" class="pips" role="img" aria-label="Boss health"></div>
+    </section>
+
+    <section id="meter" class="meter" hidden>
+      <span data-px="1" data-ink="rose">NEXT GUARDIAN</span>
+      <div class="meter-bar"><i id="meter-fill"></i></div>
+    </section>
+
+    <div id="notice" class="notice" aria-live="polite">
+      <span id="notice-main" data-px="2" data-ink="gold"></span>
+      <span id="notice-sub" data-px="1" data-ink="bone"></span>
+    </div>
+  </main>
+
+  <section id="screen-title" class="screen">
+    <h1><span data-px="3" data-ink="title">CRIMSON VAULT</span></h1>
+    <div class="rule"></div>
+    <p><span data-px="1" data-ink="bone">SPACE / UP / TAP REVERSES GRAVITY</span></p>
+    <p><span data-px="1" data-ink="rose">CLOSE SHAVES AND DAISIES</span></p>
+    <p><span data-px="1" data-ink="rose">CALL THE NEXT BOSS SOONER</span></p>
+    <p><span data-px="1" data-ink="gold">BEAT A BOSS, GAIN A FRIEND</span></p>
+    <p class="prompt"><span data-px="1" data-ink="gold">PRESS SPACE OR TAP TO START</span></p>
+    <p><span id="title-best" data-px="1" data-ink="bone">BEST 0 M</span></p>
+  </section>
+
+  <section id="screen-pause" class="screen" hidden>
+    <div class="panel">
+      <h2><span data-px="3" data-ink="title">PAUSED</span></h2>
+      <button id="btn-resume" class="btn primary" type="button"><span data-px="1" data-ink="gold">RESUME</span></button>
+      <button id="btn-quit" class="btn" type="button"><span data-px="1" data-ink="bone">RESTART RUN</span></button>
+    </div>
+  </section>
+
+  <section id="screen-over" class="screen" hidden>
+    <div class="panel">
+      <h2><span data-px="3" data-ink="title">GAME OVER</span></h2>
+      <p><span id="over-cause" data-px="1" data-ink="rose"></span></p>
+      <dl>
+        <div><dt><span data-px="1" data-ink="bone">DISTANCE</span></dt><dd><span id="over-distance" data-px="1" data-ink="gold"></span></dd></div>
+        <div><dt><span data-px="1" data-ink="bone">RISK BONUS</span></dt><dd><span id="over-bonus" data-px="1" data-ink="gold"></span></dd></div>
+        <div><dt><span data-px="1" data-ink="bone">TOTAL</span></dt><dd><span id="over-total" data-px="1" data-ink="gold"></span></dd></div>
+        <div><dt><span data-px="1" data-ink="bone">BEST</span></dt><dd><span id="over-best" data-px="1" data-ink="gold"></span></dd></div>
+        <div><dt><span data-px="1" data-ink="bone">BOSSES DEFEATED</span></dt><dd><span id="over-bosses" data-px="1" data-ink="gold"></span></dd></div>
+        <div><dt><span data-px="1" data-ink="bone">SHOTS RETURNED</span></dt><dd><span id="over-counters" data-px="1" data-ink="gold"></span></dd></div>
+      </dl>
+      <button id="btn-retry" class="btn primary" type="button"><span data-px="1" data-ink="gold">RETRY</span></button>
+    </div>
+  </section>
+
+  <noscript>Crimson Vault needs JavaScript to run.</noscript>
+  <script src="game.js"></script>
+</body>
+</html>

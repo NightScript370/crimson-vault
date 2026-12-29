@@ -1,0 +1,247 @@
+/* Crimson Vault: menus, HUD and overlays.
+   --u is one "interface pixel". game.js sets it to match the canvas scale so
+   DOM borders and bitmap text sit on the same chunky grid as the artwork. */
+
+:root {
+  --u: 2px;
+  --void: #050204;
+  --ink: #0d0508;
+  --wine: #2a0a14;
+  --crimson-deep: #42101c;
+  --crimson: #8f1f30;
+  --rose: #d8606a;
+  --gold-deep: #b46a3c;
+  --gold: #e8bc4a;
+  --gold-hi: #fff0a8;
+  --bone: #e8e0e4;
+  --teal: #59d8c8;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
+
+html, body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: var(--void);
+  color: var(--bone);
+  font-family: "Courier New", ui-monospace, monospace;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+canvas { display: block; image-rendering: pixelated; }
+
+#stage {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  background: var(--void);
+}
+
+[data-px] { display: inline-block; vertical-align: top; font-weight: bold; }
+
+/* ------------------------------------------------------------------ HUD */
+
+.hud {
+  position: absolute;
+  inset: 0 0 auto 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding: calc(var(--u) * 7) max(calc(var(--u) * 9), env(safe-area-inset-right)) 0
+           max(calc(var(--u) * 9), env(safe-area-inset-left));
+  pointer-events: none;
+}
+.hud-left {
+  display: grid;
+  gap: calc(var(--u) * 3);
+  justify-items: start;
+  padding: calc(var(--u) * 4) calc(var(--u) * 6);
+  background: var(--ink);
+  box-shadow: 0 0 0 var(--u) var(--gold-deep), 0 0 0 calc(var(--u) * 2) var(--void);
+}
+.hud-right { display: flex; gap: calc(var(--u) * 5); align-items: stretch; }
+
+.gravity, .icon-btn {
+  width: calc(var(--u) * 20);
+  height: calc(var(--u) * 20);
+  background: var(--ink);
+  border: 0;
+  box-shadow: 0 0 0 var(--u) var(--gold-deep), 0 0 0 calc(var(--u) * 2) var(--void);
+  display: grid;
+  place-content: center;
+}
+.gravity { gap: calc(var(--u) * 2); }
+.gravity i {
+  display: block;
+  width: calc(var(--u) * 11);
+  height: calc(var(--u) * 6);
+  background: var(--crimson-deep);
+}
+.gravity .up { clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.gravity .down { clip-path: polygon(0 0, 100% 0, 50% 100%); }
+.gravity.is-up .up, .gravity:not(.is-up) .down { background: var(--teal); }
+
+.icon-btn { pointer-events: auto; cursor: pointer; }
+.icon-btn i { display: block; width: calc(var(--u) * 10); height: calc(var(--u) * 10); background: var(--gold); }
+.ico-pause { clip-path: polygon(0 0, 35% 0, 35% 100%, 65% 100%, 65% 0, 100% 0, 100% 100%, 0 100%); }
+.ico-sound { clip-path: polygon(0 30%, 30% 30%, 65% 0, 65% 100%, 30% 70%, 0 70%); }
+.icon-btn.is-off i { background: var(--crimson); }
+
+.hud-row { display: flex; align-items: center; gap: calc(var(--u) * 8); }
+.friends { display: flex; gap: calc(var(--u) * 3); }
+.friends i {
+  width: calc(var(--u) * 7); height: calc(var(--u) * 7);
+  background: var(--crimson-deep);
+  clip-path: polygon(30% 0, 50% 20%, 70% 0, 100% 30%, 80% 50%, 100% 70%, 70% 100%, 50% 80%, 30% 100%, 0 70%, 20% 50%, 0 30%);
+}
+.friends .thistle { background: #8cc45c; }
+.friends .ember { background: #ffb43c; }
+.friends .moth { background: #b490e4; }
+
+/* ------------------------------------------------------------ boss meter */
+
+.meter {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--u) * 6);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 6);
+  padding: calc(var(--u) * 3) calc(var(--u) * 7);
+  background: var(--ink);
+  box-shadow: 0 0 0 var(--u) var(--gold-deep), 0 0 0 calc(var(--u) * 2) var(--void);
+  pointer-events: none;
+}
+.meter-bar { width: calc(var(--u) * 90); height: calc(var(--u) * 5); background: var(--wine); }
+.meter-bar i { display: block; height: 100%; width: 0; background: var(--gold); box-shadow: inset 0 var(--u) 0 var(--gold-hi); }
+
+/* ------------------------------------------------------------- boss HUD */
+
+.boss-hud {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--u) * 7);
+  transform: translateX(-50%);
+  display: grid;
+  gap: calc(var(--u) * 4);
+  justify-items: center;
+  padding: calc(var(--u) * 5) calc(var(--u) * 9);
+  background: var(--ink);
+  box-shadow: 0 0 0 var(--u) var(--gold-deep), 0 0 0 calc(var(--u) * 2) var(--void),
+              0 0 0 calc(var(--u) * 3) var(--crimson);
+  pointer-events: none;
+}
+.boss-row { display: flex; gap: calc(var(--u) * 6); align-items: center; }
+.lamp {
+  width: calc(var(--u) * 7);
+  height: calc(var(--u) * 7);
+  background: var(--crimson-deep);
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
+.lamp.lit { background: var(--gold-hi); }
+.pips { display: flex; gap: calc(var(--u) * 2); }
+.pips i {
+  width: calc(var(--u) * 16);
+  height: calc(var(--u) * 7);
+  background: var(--wine);
+  box-shadow: inset 0 0 0 var(--u) var(--crimson-deep);
+}
+.pips i.full {
+  background: var(--crimson);
+  box-shadow: inset 0 var(--u) 0 var(--rose), inset 0 calc(var(--u) * -1) 0 var(--crimson-deep);
+}
+
+/* --------------------------------------------------------------- notice */
+
+.notice {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 22%;
+  display: grid;
+  justify-items: center;
+  gap: calc(var(--u) * 5);
+  opacity: 0;
+  transform: translateY(calc(var(--u) * 6));
+  transition: opacity .2s steps(4), transform .2s steps(4);
+  pointer-events: none;
+}
+.notice.show { opacity: 1; transform: none; }
+
+/* -------------------------------------------------------------- screens */
+
+.screen {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--u) * 7);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+#screen-title { background: rgb(5 2 4 / .5); cursor: pointer; }
+#screen-pause, #screen-over { background: rgb(5 2 4 / .72); }
+
+.rule {
+  width: calc(var(--u) * 170);
+  height: calc(var(--u) * 5);
+  background:
+    linear-gradient(var(--gold), var(--gold)) center / 100% var(--u) no-repeat,
+    conic-gradient(from 45deg, var(--gold) 0 25%, transparent 0 50%, var(--gold) 0 75%, transparent 0) center / calc(var(--u) * 5) 100% no-repeat;
+}
+.prompt { margin-top: calc(var(--u) * 6); animation: blink 1.1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: .35; } }
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(var(--u) * 5);
+  padding: calc(var(--u) * 9) calc(var(--u) * 15);
+  background: var(--ink);
+  box-shadow:
+    inset 0 0 0 var(--u) var(--crimson-deep),
+    0 0 0 calc(var(--u) * 2) var(--crimson),
+    0 0 0 calc(var(--u) * 3) var(--void),
+    0 0 0 calc(var(--u) * 4) var(--gold),
+    0 0 0 calc(var(--u) * 5) var(--void);
+}
+.panel dl { width: calc(var(--u) * 172); display: grid; gap: calc(var(--u) * 4); margin: calc(var(--u) * 2) 0; }
+.panel dl div {
+  display: flex;
+  justify-content: space-between;
+  padding-bottom: calc(var(--u) * 2);
+  border-bottom: var(--u) solid var(--wine);
+}
+
+.btn {
+  width: calc(var(--u) * 172);
+  min-height: calc(var(--u) * 19);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  border: 0;
+  background: var(--wine);
+  box-shadow: inset 0 0 0 var(--u) var(--crimson);
+}
+.btn.primary {
+  background: var(--crimson-deep);
+  box-shadow: inset 0 0 0 var(--u) var(--gold), inset 0 calc(var(--u) * 2) 0 var(--crimson);
+}
+.btn:hover { background: var(--crimson); }
+.btn:active { transform: translateY(var(--u)); }
+.btn:focus-visible, .icon-btn:focus-visible { outline: var(--u) solid var(--teal); outline-offset: calc(var(--u) * 2); }
+
+@media (prefers-reduced-motion: reduce) {
+  .prompt { animation: none; }
+  .notice { transition: none; }
+}
