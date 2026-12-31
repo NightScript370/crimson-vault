@@ -64,6 +64,16 @@ These appear while you are running, and touching one costs a life. Three can be 
 - **What it does:** Stands still on the floor or ceiling, and later on platforms.
 - **What to do:** Pass on the other side.
 
+## Pogo
+
+| Up: go under | Down: go over |
+|---|---|
+| <img src="images/pogo-1-up.png" alt="High on his pogo stick, with room underneath" width="240"> | <img src="images/pogo-2-down.png" alt="Landing on the walkway" width="240"> |
+
+- **From:** 410 m
+- **What it does:** Hops along the way you are going, at half your speed, so you slowly catch him up. His hops nearly fill the corridor. Later a second one follows on the opposite side.
+- **What to do:** Time it so you pass under him while he is up, or on the other side while he is down. A gold mark on the walkway shows where he will land.
+
 ## Mimic
 
 | Asleep | Biting |
@@ -81,7 +91,7 @@ These appear while you are running, and touching one costs a life. Three can be 
 | <img src="images/undertow-1-holds.png" alt="Its beam covers the player's walkway" width="360"> | <img src="images/undertow-2-short.png" alt="The beam is short and the player is upside down on the same walkway" width="360"> |
 
 - **From:** 890 m, and never while another fight is close. The terrain is gentler while it is here.
-- **What it does:** As tall as the corridor, it keeps pace ahead of you and covers your walkway with a beam of dark. Switch once and you only turn over on the spot, while the beam shortens for 0.9 seconds.
+- **What it does:** As tall as the corridor, it keeps pace ahead of you and covers your walkway with a beam of dark. Switch once and you turn over on the spot and strain against it, then get flipped back. The beam stays short for 0.9 seconds.
 - **What to do:** Switch again while the beam is short to get across. Each crossing breaks a seal and leaves you free for about a second. Break all three for 3 daisies and +20 m, or it leaves by itself after 40 seconds.
 
 ## Scarab

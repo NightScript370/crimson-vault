@@ -7,6 +7,7 @@
 
   const CROSSINGS = 3, STAY = 40;                 // to beat it, and seconds before it gives up
   const SHORT = 0.9;                              // seconds the beam stays short after the first switch
+  const BACK = 0.2;                               // seconds before the beam returns that the runner is turned the right way up again
   const FREE = 1.2;                               // seconds after a crossing before it takes hold again
   const REWARD = 3;                               // daisies
 
@@ -58,7 +59,14 @@
       if (u.state === 'hold') u.side = p.g;
       const want = u.state === 'hold' ? 1 : u.state === 'short' ? 0.42 + 0.25 * Math.max(0, u.time / SHORT - 0.6) : 0;
       u.reach += clamp(want - u.reach, -DT * 7, DT * 3);
-      p.twist = u.state === 'short';
+      // They turn over, strain harder and harder against it, and are flung back just before it takes hold.
+      const straining = u.state === 'short' && u.time < SHORT - BACK;
+      if (p.twist && !straining && u.state === 'short') {
+        p.squash = 1; game.audio.play('land');
+        game.particles.burst(p.x, p.y + p.g * 12, 8, 80, [PAL.v2, PAL.v3], 0.3, 2, 0);
+      }
+      p.twist = straining;
+      p.tremble = straining ? 1 + 2 * u.time / (SHORT - BACK) : 0;
       return !(leaving && u.time > 1.2);
     },
 

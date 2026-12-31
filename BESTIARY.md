@@ -11,6 +11,7 @@ Every enemy, trap, boss and rival in the game: what it does, and how to survive 
 | <a href="docs/bestiary/enemies.md#puffcap"><img src="docs/bestiary/images/puffcap.png" alt="Puffcap" width="170"></a><br>[Puffcap](docs/bestiary/enemies.md#puffcap) | <a href="docs/bestiary/enemies.md#snapshell"><img src="docs/bestiary/images/snapshell-1-walks.png" alt="Snapshell" width="170"></a><br>[Snapshell](docs/bestiary/enemies.md#snapshell) | <a href="docs/bestiary/enemies.md#powder-imp"><img src="docs/bestiary/images/powder-imp-1-lit.png" alt="Powder Imp" width="170"></a><br>[Powder Imp](docs/bestiary/enemies.md#powder-imp) | <a href="docs/bestiary/enemies.md#stoneface-falling"><img src="docs/bestiary/images/stoneface-1-warns.png" alt="Stoneface, falling" width="170"></a><br>[Stoneface, falling](docs/bestiary/enemies.md#stoneface-falling) |
 | <a href="docs/bestiary/enemies.md#gargoyle"><img src="docs/bestiary/images/gargoyle.png" alt="Gargoyle" width="170"></a><br>[Gargoyle](docs/bestiary/enemies.md#gargoyle) | <a href="docs/bestiary/enemies.md#mimic"><img src="docs/bestiary/images/mimic-1-asleep.png" alt="Mimic" width="170"></a><br>[Mimic](docs/bestiary/enemies.md#mimic) | <a href="docs/bestiary/enemies.md#scarab"><img src="docs/bestiary/images/scarab.png" alt="Scarab" width="170"></a><br>[Scarab](docs/bestiary/enemies.md#scarab) | <a href="docs/bestiary/enemies.md#stoneface-pounding"><img src="docs/bestiary/images/stoneface-pounding-1-up.png" alt="Stoneface, pounding" width="170"></a><br>[Stoneface, pounding](docs/bestiary/enemies.md#stoneface-pounding) |
 | <a href="docs/bestiary/enemies.md#wraith"><img src="docs/bestiary/images/wraith.png" alt="Wraith" width="170"></a><br>[Wraith](docs/bestiary/enemies.md#wraith) | <a href="docs/bestiary/enemies.md#watcher"><img src="docs/bestiary/images/watcher.png" alt="Watcher" width="170"></a><br>[Watcher](docs/bestiary/enemies.md#watcher) | <a href="docs/bestiary/enemies.md#spike"><img src="docs/bestiary/images/spike-1-holds.png" alt="Spike" width="170"></a><br>[Spike](docs/bestiary/enemies.md#spike) | <a href="docs/bestiary/enemies.md#undertow"><img src="docs/bestiary/images/undertow-1-holds.png" alt="Undertow" width="170"></a><br>[Undertow](docs/bestiary/enemies.md#undertow) |
+| <a href="docs/bestiary/enemies.md#pogo"><img src="docs/bestiary/images/pogo-1-up.png" alt="Pogo" width="170"></a><br>[Pogo](docs/bestiary/enemies.md#pogo) |  |  |  |
 
 ## [Bosses](docs/bestiary/bosses.md)
 
@@ -43,6 +44,7 @@ Each file holds the enemy's size, movement, artwork, sounds and the terrain it a
 |---|---|
 | Gargoyle | [enemies/gargoyle.js](enemies/gargoyle.js) |
 | Mimic | [enemies/mimic.js](enemies/mimic.js) |
+| Pogo | [enemies/pogo.js](enemies/pogo.js) |
 | Powder Imp | [enemies/powder-imp.js](enemies/powder-imp.js) |
 | Puffcap | [enemies/puffcap.js](enemies/puffcap.js) |
 | Scarab | [enemies/scarab.js](enemies/scarab.js) |

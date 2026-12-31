@@ -886,7 +886,7 @@ class SectionBuilder {
   /** Slip one loose beam or block between the obstacles of any other pattern, if there is room. */
   addLoose(from) {
     const r = this.rng, end = this.cx - 30;
-    if (end - from < 60) return;
+    if (end - from < 60 || this.seg.hazards.some(h => h.roams)) return;      // nothing in the way of an enemy that needs the whole corridor
     const w = r.int(34, Math.min(130, end - from)), x = r.int(from, end - w), h = r.chance(0.7) ? 14 : r.int(24, 38);
     const over = p => p.x < x + w + 10 && p.x + p.w > x - 10, S = this.seg;
     const floor = Math.min(this.fx < x + w + 10 ? this.floorY : 999, ...S.floorPieces.filter(over).map(p => p.y));
@@ -1608,6 +1608,7 @@ class Player {
     this.trail.fill(y);
     this.trailTick = 0;
     this.twist = false;        // drawn the other way up without having switched
+    this.tremble = 0;          // how far the picture shakes, in px
     this.reflectReady = false; // true while this switch's window is still open
   }
   /** Where the player was `ticks` ago. */
@@ -3503,6 +3504,7 @@ class Renderer {
   diamond(x, y, r, col) { for (let i = -r; i <= r; i++) { const w = r - Math.abs(i); this.rect(x - w, y + i, w * 2 + 1, 1, col); } }
 
   player(p, x, y, game) {
+    if (p.tremble && !this.calm) { x += Math.sin(game.clock * 95) * p.tremble; y += Math.sin(game.clock * 71) * p.tremble * 0.4; }
     const c = this.ctx, look = this.art.look(game.hero, !!game.boss), air = p.surface === 0;
     const f = Math.abs(p.flip) < 0.2 ? 0.2 * (p.g || 1) : p.flip;
     const moving = game.state !== 'play' || game.speed > 1 || air || game.phase === 'boss';
@@ -4050,7 +4052,7 @@ class Game {
     }
     this.tickPlatforms(sprung);
     this.tickCreatures(sprung);
-    if (this.haunt && !this.haunt.type.tick(this, this.haunt)) { this.haunt = null; p.twist = false; w.gen.haunted = false; this.encounters.nextHaunt(); }
+    if (this.haunt && !this.haunt.type.tick(this, this.haunt)) { this.haunt = null; p.twist = false; p.tremble = 0; w.gen.haunted = false; this.encounters.nextHaunt(); }
     this.party.update(p, this.speed);
     if (this.projectiles.update(this, dx) && this.phase === 'boss' && !this.rescuing) { this.strike(DEATH.SHOT); if (this.state !== 'play') return; }
     if (this.boss) {
