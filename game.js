@@ -3135,7 +3135,9 @@ class Renderer {
 
   /** Height is always 270 logical px; width follows the window. World data is untouched. */
   resize() {
-    const page = document.documentElement;                  // not window.innerWidth, which changes when the page is zoomed
+    // The body is as big as what can be seen (100dvh in style.css). The root's clientHeight can leave out the strip
+    // under a phone's browser bars after they slide away, and window.innerWidth can change when the page is zoomed.
+    const page = document.body;
     const cw = Math.max(1, page.clientWidth), ch = Math.max(1, page.clientHeight), H = CONFIG.VIEW_H;
     this.W = clamp(Math.round(H * cw / ch), CONFIG.VIEW_W_MIN, CONFIG.VIEW_W_MAX);
     const scale = Math.min(cw / this.W, ch / H);
@@ -4113,6 +4115,7 @@ function boot() {
   const resize = () => game.resize();
   window.addEventListener('resize', resize);
   window.addEventListener('orientationchange', () => setTimeout(resize, 120));
+  if (window.ResizeObserver) new ResizeObserver(() => { resize(); game.draw(); }).observe(document.body);   // browser bars; runs after the frame, so draw again
   document.addEventListener('visibilitychange', () => { if (document.hidden) game.pause(); audio.sleep(document.hidden); });
 
   // On its own clock, so that slow drawing never leaves holes in the music.

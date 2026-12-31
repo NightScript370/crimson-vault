@@ -22,6 +22,7 @@
 
 html, body {
   height: 100%;
+  height: 100dvh;   /* what can be seen now: a phone's browser bars come and go */
   overflow: hidden;
   overscroll-behavior: none;
   background: var(--void);
@@ -35,6 +36,7 @@ html, body {
 }
 
 .playing, .playing body { touch-action: none; }
+body { position: relative; }   /* #stage centres itself in this */
 canvas:focus, .screen:focus { outline: none; }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
@@ -187,7 +189,7 @@ canvas { display: block; image-rendering: pixelated; }
 /* -------------------------------------------------------------- screens */
 
 .screen {
-  position: fixed;
+  position: absolute;
   inset: 0;
   display: flex;
   flex-direction: column;
@@ -301,7 +303,11 @@ canvas { display: block; image-rendering: pixelated; }
 
 /* Fingers need bigger targets than a mouse does. */
 @media (pointer: coarse) {
-  .icon-btn, .gravity { width: max(44px, calc(var(--u) * 20)); height: max(44px, calc(var(--u) * 20)); }
+  .tools .icon-btn { width: max(44px, calc(var(--u) * 20)); height: max(44px, calc(var(--u) * 20)); }
+  /* In play the frames stay small, to keep the view clear, and only the area that takes a tap grows. */
+  .hud-right { gap: max(calc(var(--u) * 5), calc(44px - var(--u) * 20)); }
+  .hud .icon-btn { position: relative; }
+  .hud .icon-btn::after { content: ""; position: absolute; inset: min(0px, calc(var(--u) * 10 - 22px)); }
   .btn, .btn.mini { min-height: max(44px, calc(var(--u) * 19)); }
   .picker button { width: max(44px, calc(var(--u) * 17)); height: max(44px, calc(var(--u) * 19)); }
   .picker.tier button { height: 44px; }
