@@ -96,6 +96,7 @@ Their pictures are set in `CHARACTERS`, near the top of [game.js](game.js). A ch
 1. Copy the closest file in the same folder, and give it a new `name` (a boss needs a new `id` and `order` too). Names inside it, such as its patterns, attacks, shots and sounds, also have to be new: the game stops with a message if one is taken. A rival's `name` has to match the one in `CHARACTERS`.
 2. Add a `<script>` line for it in [index.html](index.html), next to the others and above `game.js`.
 3. Add it to these pages.
+4. Before you publish, raise every `?v=` number in index.html. Browsers keep old files for hours, and a mix of old and new ones can crash.
 
 To take one out, delete its `<script>` line. The game carries on without it, but keep at least one rival and one boss besides the Vault. The comments under `ENEMIES` and `BOSSES` in [game.js](game.js) explain every part a file can have.
 
