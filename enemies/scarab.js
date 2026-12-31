@@ -10,6 +10,7 @@
 
   return {
     name: 'scarab',
+    rooms: ['TIMBER PASSAGE'],
     sizes: { scarab: { w: 32, h: 18 } },
     hazards: {
       scarab: { draw(view, h, x, t) { view.creature(view.art.scarab, h, x, { flip: h.dir > 0, bob: Math.floor(t * 10) % 2 }); } },
@@ -17,8 +18,8 @@
     sprites: () => ({ scarab: outlined(spriteFrom(doubled(SHAPE)), PAL.p2) }),
     patterns: {
       patrol: {
-        feel: 'reading', rooms: ['FLOWER GALLERY'],
-        min: 0.25, weight: () => 0.9,
+        feel: 'reading',
+        min: 0.12, weight: () => 0.9,
         build(b) {
           const side = b.side(), amp = b.rng.range(14, 28);
           const roam = phase => ({ axis: 'x', amp, period: b.v * 1.8, phase });

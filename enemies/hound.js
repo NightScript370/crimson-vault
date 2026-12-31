@@ -1,5 +1,5 @@
 /* HOUND: charges up from behind along one walkway, then skids to a stop ahead and stands there panting.
-   On trial: it only turns up when the page is opened with ?try=hound. What each part is for: see ENEMIES in game.js. */
+   What each part is for: see ENEMIES in game.js. */
 (globalThis.CrimsonEnemies = globalThis.CrimsonEnemies || []).push(kit => {
   'use strict';
   const { CONFIG, PAL, Enemy, spriteFrom, doubled, outlined } = kit;
@@ -68,7 +68,7 @@
 
   return {
     name: 'hound',
-    trial: true,
+    rooms: ['TIMBER PASSAGE'],
     sizes: { hound: { w: 34, h: 20 } },
     hazards: { hound: { draw, tick, overlay, weight: 2 } },
     sprites: () => ({ hound: LEGS.map(l => outlined(spriteFrom(doubled(BODY.concat(l)), COLOURS), '#ff9aa8')) }),
@@ -85,10 +85,10 @@
     patterns: {
       // Out of its way, back behind it, and then over it.
       hounds: {
-        feel: 'reading', rooms: ['TIMBER PASSAGE'],
+        feel: 'reading',
         min: 0.51, weight: () => 1.1,
         build(b) {
-          b.widen();
+          b.open();
           const from = b.cx + 20, side = b.side();
           b.gap(1.15);
           const skid = b.v * b.beat * 1.9;

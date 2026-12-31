@@ -12,6 +12,7 @@
 
   return {
     name: 'gargoyle',
+    rooms: ['OPEN COLONNADE'],
     sizes: { gargoyle: { w: 24, h: 31 } },
     hazards: { gargoyle: { draw(view, h, x) { view.creature(view.art.gargoyle, h, x); } } },
     sprites: () => ({ gargoyle: outlined(spriteFrom(doubled(SHAPE)), PAL.s4) }),
@@ -25,8 +26,8 @@
     },
     patterns: {
       gargoyles: {
-        feel: 'timing', rooms: ['FLOWER GALLERY'],
-        min: 0.13, weight: () => 0.9,
+        feel: 'timing',
+        min: 0.04, weight: () => 0.9,
         build(b) {
           let side = b.side();
           const n = b.rng.int(1, 1 + Math.round(b.d * 3));

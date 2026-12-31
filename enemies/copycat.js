@@ -1,5 +1,5 @@
 /* COPYCAT: your own shadow, coming the other way. It switches sides whenever you do, a moment late.
-   On trial: it only turns up when the page is opened with ?try=copycat. What each part is for: see ENEMIES in game.js. */
+   What each part is for: see ENEMIES in game.js. */
 (globalThis.CrimsonEnemies = globalThis.CrimsonEnemies || []).push(kit => {
   'use strict';
   const { PAL, Enemy, makeCanvas } = kit;
@@ -56,7 +56,7 @@
 
   return {
     name: 'copycat',
-    trial: true,
+    rooms: ['MOONLIT CHAMBER'],
     sizes: { copycat: { w: 18, h: 28 } },
     hazards: { copycat: { draw, tick, weight: 2 } },
     build: {
@@ -69,10 +69,10 @@
     },
     patterns: {
       copycats: {
-        feel: 'timing', rooms: ['CHAMBER OF WINDOWS'],
+        feel: 'timing',
         min: 0.3, weight: () => 1.2,
         build(b) {
-          b.widen(); b.gap(b.beat);
+          b.open(); b.gap(b.beat);
           const from = b.x + 4, n = b.d > 0.4 && b.rng.chance(0.5) ? 2 : 1;
           for (let i = 0; i < n; i++) { if (i) b.gap(b.beat * 1.7); b.copycat(from); }
           b.advance(16);

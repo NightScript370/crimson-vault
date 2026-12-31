@@ -81,6 +81,7 @@
 
   return {
     name: 'spike',
+    rooms: ['GLASSHOUSE'],
     sizes: { spike: { w: 24, h: 28 }, spikeball: { w: 16, h: 18 } },
     hazards: { spikeball: { draw: drawBall, tick: tickBall }, spike: { draw, tick, weight: 2 } },
     sprites: () => ({ spike: outlined(spriteFrom(doubled(SHAPE), COLOURS), '#c8f0b0'), spikeball: ballSprite() }),
@@ -98,10 +99,10 @@
     patterns: {
       // Off his walkway for each ball, and back on it for whatever is waiting on the other side.
       spikes_thrown: {
-        feel: 'timing', rooms: ['GOLDEN COURT', 'TIMBER PASSAGE'],
-        min: 0.07, weight: () => 1.4,
+        feel: 'timing',
+        min: 0.05, weight: () => 1.4,
         build(b) {
-          b.widen();
+          b.widen(156);
           const r = b.rng, side = b.side(), start = b.cx + 14, step = b.v * b.beat, n = b.d > 0.2 && r.chance(0.6) ? 2 : 1, aheads = [];
           b.gap(0.2);
           for (let i = 0; i < n; i++) {

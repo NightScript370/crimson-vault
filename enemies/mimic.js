@@ -50,6 +50,7 @@
 
   return {
     name: 'mimic',
+    rooms: ['GOLDEN COURT'],
     hazards: { bite: { tick } },            // the teeth, drawn with the beam they belong to
     movers: { mimic: { draw, weight: 2 } },
     sounds: { chomp(T, N) { N(3200, 500, 0.07, 0.24, 'highpass'); T(190, 60, 0.12, 'square', 0.08); } },
@@ -63,10 +64,10 @@
     patterns: {
       // Beams, some of which are asleep.
       mimics: {
-        feel: 'doing', rooms: ['OPEN COLONNADE', 'GOLDEN COURT'],
-        min: 0.22, weight: () => 2,
+        feel: 'doing',
+        min: 0.1, weight: () => 2,
         build(b) {
-          b.widen(); b.gap(b.beat * 0.4);
+          b.widen(156); b.gap(b.beat * 0.4);
           const r = b.rng, n = r.int(2, 3 + Math.round(b.d * 1.5)), odd = r.int(0, n - 1), start = b.cx + b.v * 0.35;
           let y = b.beamY(14);
           for (let i = 0; i < n; i++) {

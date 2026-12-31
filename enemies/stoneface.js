@@ -141,6 +141,7 @@
 
   return {
     name: 'stoneface',
+    rooms: ['OPEN COLONNADE'],
     hazards: { slam: { draw: drawSlam, tick: tickSlam, weight: 2 } },
     movers: {
       flat: { draw: drawFlat, tick: tickFlat, weight: 2 },               // already lying down: an honest platform
@@ -183,10 +184,10 @@
     patterns: {
       // The wall has a face, and wants to lie down: ahead of you as a bridge, or on top of you.
       stoneface: {
-        feel: 'reading', rooms: ['TIMBER PASSAGE', 'CHAMBER OF WINDOWS'],
+        feel: 'reading',
         min: 0.1, weight: () => 2,
         build(b) {
-          b.widen(); b.gap(b.beat * 0.5);
+          b.widen(156); b.gap(b.beat * 0.5);
           const r = b.rng, n = r.int(1, 2 + Math.round(b.d * 2));
           let side = b.side(), early = r.chance(0.5);
           for (let i = 0; i < n; i++) {
@@ -205,10 +206,10 @@
       },
       // And once you know him: Stoneface on his feet, pounding a beat. Under him, or over him.
       pounding: {
-        feel: 'doing', rooms: ['TIMBER PASSAGE', 'CHAMBER OF WINDOWS'],
+        feel: 'doing',
         min: 0.35, weight: () => 1.8,
         build(b) {
-          b.widen(); b.gap(b.beat * 0.7);
+          b.widen(156); b.gap(b.beat * 0.7);
           const r = b.rng, n = r.int(1, 2 + Math.round(b.d * 1.5));
           let heavy = r.chance(0.7) ? 1 : -1, over = r.chance(0.5);
           for (let i = 0; i < n; i++) {

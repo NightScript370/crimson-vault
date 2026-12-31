@@ -71,6 +71,7 @@ const CONFIG = {
   HAZARD_PAD: 2,                         // hazards are this much fatter for the validator
   GAP_HAUNTED: 0.75, DEPTH_HAUNTED: 0.18,   // the same, and the most difficult the terrain gets, while something is interfering with the switch
   DECISION_TICKS: 5, MAX_STATES: 420, BOSS_STATES: 240, MAX_ATTEMPTS: 6, CHOICES: 4,
+  ENEMY_SHARE: 0.45,            // how often an enemy is picked over plain terrain, however many live in the room
   NOVELTY: 0.9,                 // how much repeating itself counts against a section, next to one switch too many or too few
   TERRAIN_WORK: 1500, PLAN_WORK: 1500,   // validation done per tick, small enough never to hold up a frame
 
@@ -738,7 +739,9 @@ let nextSegmentId = 1;
 
 /** Lays one section left to right. Horizontal amounts are in seconds of travel. */
 class SectionBuilder {
-  constructor(x, floorY, ceilY, speed, d, rng, lean = 0) {
+  constructor(x, floorY, ceilY, speed, d, rng, lean = 0, room = 0) {
+    this.room = room;
+    this.shape = shapeAt(room, x);
     this.lean = lean;                          // -LEAN..LEAN: which side trouble prefers, + being the floor
     this.x = this.cx = x;
     this.floorY = floorY; this.ceilY = ceilY;
@@ -874,8 +877,25 @@ class SectionBuilder {
     if (pick < 0.35) this.spring(r.pick([1, -1]));
     else { if (pick < 0.7) this.lift(this.cx, y, w, r.int(12, 24)); else this.beam(this.cx, y, w, 14); this.advance(w); }
   }
-  /** Open right out, to make room for a middle. Outward steps are always safe. */
-  widen() { this.setFloor(CONFIG.FLOOR_MAX); this.setCeil(CONFIG.CEIL_MIN); }
+  /** Open right out. Outward steps are always safe. */
+  open() { this.setFloor(CONFIG.FLOOR_MAX); this.setCeil(CONFIG.CEIL_MIN); }
+  /**
+   * Make room for a middle at least `need` high, and otherwise go back to the shape of the room: see ROOMS.
+   * A step in is fatal to whoever is on that side, so there is only ever one at a time, with a beat after it.
+   */
+  widen(need) {
+    let { floor, ceil } = this.shape;
+    while (floor - ceil < need) {              // open the side that is open already, if there is one
+      if (floor < CONFIG.FLOOR_MAX && (this.floorY > floor || ceil <= CONFIG.CEIL_MIN || this.ceilY >= ceil)) floor += CONFIG.STEP;
+      else if (ceil > CONFIG.CEIL_MIN) ceil -= CONFIG.STEP;
+      else break;
+    }
+    this.setFloor(Math.max(this.floorY, floor)); this.setCeil(Math.min(this.ceilY, ceil));
+    const low = this.floorY > floor, high = this.ceilY < ceil;
+    if (!low && !high || !this.rng.chance(0.5)) return;
+    if (low && (!high || this.side() > 0)) this.setFloor(floor); else this.setCeil(ceil);
+    this.gap(this.beat * 0.9);
+  }
   /** A height for a beam `h` thick with a full lane on either side of it. */
   beamY(h) { return this.rng.int(this.ceilY + CONFIG.LANE, this.floorY - CONFIG.LANE - h); }
   /** A stretch of spikes on one face of a beam, `at` and `to` as fractions of its length. */
@@ -895,7 +915,7 @@ class SectionBuilder {
     const y = r.int(ceil + CONFIG.LANE, floor - CONFIG.LANE - h), M = 16;
     if (S.walls.some(o => o.x < x + w + M && o.x + o.w > x - M && o.y < y + h + M && o.y + o.h > y - M)) return;
     if (S.hazards.some(o => {
-      const ax = o.bw / 2 + (o.axis === 'x' ? o.amp : 0) + M, ay = o.bh / 2 + (o.axis === 'y' ? o.amp : 0) + 4;
+      const ax = o.bw / 2 + (o.axis === 'x' ? o.amp : 0) + M, ay = o.copies || o.tall ? 999 : o.bh / 2 + (o.axis === 'y' ? o.amp : 0) + 4;      // a copycat crosses from one walkway to the other, and a flytrap nearly reaches
       return o.x0 - ax < x + w && o.x0 + ax > x && o.y0 - ay < y + h && o.y0 + ay > y;
     })) return;
     S.loose = this.beam(x, y, w, h);
@@ -971,7 +991,7 @@ const PATTERNS = {
   } },
 
   open: { min: 0.05, weight: () => 0.8, build(b) {
-    b.setFloor(CONFIG.FLOOR_MAX); b.setCeil(CONFIG.CEIL_MIN);
+    b.open();
     b.gap(b.beat * 0.7);
     const side = b.side();
     b.spikes(side, b.rng.int(3, 6));
@@ -1015,7 +1035,7 @@ const PATTERNS = {
     let side = b.side();
     for (let i = 0; i < n; i++) {
       if (i) b.gap(b.beat * b.rng.range(0.6, 0.9));
-      if (b.d > 0.15 && b.rng.chance(0.25)) { b.widen(); b.gap(b.beat * 0.4); b.sweep(0, b.rng.range(24, 48), lerp(2.2, 1.6, b.d), b.rng.range(0, 6.28)); }
+      if (b.d > 0.15 && b.rng.chance(0.25)) { b.widen(156); b.gap(b.beat * 0.4); b.sweep(0, b.rng.range(24, 48), lerp(2.2, 1.6, b.d), b.rng.range(0, 6.28)); }
       else b.sweep(side, b.rng.range(28, 60), lerp(2.2, 1.6, b.d), b.rng.range(0, 6.28));
       side = -side;
     }
@@ -1023,7 +1043,7 @@ const PATTERNS = {
 
   // Walls from both sides: must be crossed in mid-air through the window.
   window: { min: 0.48, weight: d => 0.5 * d + 0.2, build(b) {
-    b.widen();
+    b.widen(156);
     b.gap(b.beat * 0.8);
     const open = b.rng.int(98, 108), h = Math.floor((b.H - open) / 2);
     b.wallAt(1, b.cx, 12, h); b.wallAt(-1, b.cx, 12, h); b.advance(12);
@@ -1033,7 +1053,7 @@ const PATTERNS = {
 
   // One platform, with one of the two lanes beside it made hostile.
   island: { min: 0, weight: d => 2 - d, build(b) {
-    b.widen(); b.gap(b.beat * 0.5);
+    b.widen(141); b.gap(b.beat * 0.5);
     const w = b.v * b.rng.range(0.7, 1.3), p = b.beam(b.cx, b.beamY(14), w, 14), side = b.side(), x = b.cx;
     b.advance(w * b.rng.range(0.3, 0.5));
     if (b.rng.chance(0.75)) b.spikes(side, b.rng.int(2, 4));
@@ -1044,7 +1064,7 @@ const PATTERNS = {
 
   // The walkways give out: ride the middle across.
   causeway: { min: 0.08, weight: () => 1.3, build(b) {
-    b.widen(); b.gap(b.beat * 0.4);
+    b.widen(141); b.gap(b.beat * 0.4);
     const lead = b.v * b.beat * 0.9, hole = b.v * b.rng.range(0.45, 0.8), side = b.side(), both = b.d > 0.12 && b.rng.chance(0.5);
     const p = b.beam(b.cx, b.beamY(14), lead + hole + b.v * 0.3, 14), x = b.cx;
     b.advance(lead);
@@ -1056,13 +1076,13 @@ const PATTERNS = {
 
   // Platforms at wandering heights over patches of spikes.
   steps: { min: 0.02, weight: () => 1.4, build(b) {
-    b.widen(); b.gap(b.beat * 0.4);
+    b.widen(156); b.gap(b.beat * 0.4);
     const n = b.rng.int(2, 3 + Math.round(b.d * 2));
     let y = b.beamY(14);
     for (let i = 0; i < n; i++) {
       const w = b.v * b.rng.range(0.35, 0.7);
       b.plank(b.cx, y, w);
-      if (b.rng.chance(0.3 + b.d * 0.4)) {
+      if (b.rng.chance(0.4 + b.d * 0.45)) {
         const side = b.side();
         b.spikesAt(side, Math.round(b.cx + w * 0.4), side > 0 ? b.floorY : b.ceilY, b.rng.int(2, 4));
       }
@@ -1073,7 +1093,7 @@ const PATTERNS = {
 
   // A long divider: two narrow corridors with trouble of their own.
   fork: { min: 0.3, weight: () => 1.2, build(b) {
-    b.widen(); b.gap(b.beat * 0.5);
+    b.widen(186); b.gap(b.beat * 0.5);
     const n = 2 + Math.round(b.d * 2), step = b.v * b.beat * 1.15, h = 16;
     const y = Math.round(b.mid - h / 2 + b.rng.range(-6, 6)), p = b.beam(b.cx, y, step * (n + 0.6), h);
     for (const lane of [1, -1]) {           // 1: below the divider, -1: above it
@@ -1092,7 +1112,7 @@ const PATTERNS = {
   // No floor, no ceiling: only platforms. Each one is far enough above or below the last
   // that whoever rides on top and whoever hangs underneath both have somewhere to go.
   skyway: { min: 0.2, weight: d => 1.3 + 0.5 * d, build(b) {
-    b.widen(); b.gap(b.beat * 0.3);
+    b.widen(171); b.gap(b.beat * 0.3);
     const r = b.rng, n = r.int(3, 5 + Math.round(b.d * 3)), h = 14, lo = b.ceilY + CONFIG.LANE, hi = b.floorY - CONFIG.LANE - h;
     let y = r.int(lo + 14, hi - 14);
     const lead = b.v * b.beat * 0.9, start = b.cx + lead;
@@ -1115,7 +1135,7 @@ const PATTERNS = {
 
   // Platforms on the move. Later on there is nothing but them.
   lifts: { min: 0.03, weight: () => 2.4, build(b) {
-    b.widen(); b.gap(b.beat * 0.4);
+    b.widen(156); b.gap(b.beat * 0.4);
     const r = b.rng, n = r.int(2, 3 + Math.round(b.d * 2)), lead = b.v * b.beat * 0.8, start = b.cx + lead;
     for (let i = 0; i < n; i++) {
       const w = (i ? 0 : lead) + b.v * r.range(0.5, 0.85);
@@ -1131,7 +1151,7 @@ const PATTERNS = {
 
   // Cracked stone over a drop: step on, and be gone before it is.
   crumbling: { min: 0.08, weight: () => 2.4, build(b) {
-    b.widen(); b.gap(b.beat * 0.4);
+    b.widen(156); b.gap(b.beat * 0.4);
     const r = b.rng, n = r.int(2, 3 + Math.round(b.d * 2)), start = b.cx + b.v * 0.3, hold = lerp(0.5, 0.36, b.d);
     let y = b.beamY(14);
     for (let i = 0; i < n; i++) {
@@ -1146,7 +1166,7 @@ const PATTERNS = {
 
   // Pads that throw you over trouble, or up onto a ledge.
   springs: { min: 0.01, weight: () => 2.2, build(b) {
-    b.widen(); b.gap(b.beat * 0.4);
+    b.widen(156); b.gap(b.beat * 0.4);
     const r = b.rng, n = 1 + Math.round(b.d * 1.6 + r.next() * 0.8);
     let side = b.side();
     for (let i = 0; i < n; i++) {
@@ -1171,14 +1191,20 @@ const PATTERNS = {
     }
   } },
 
-  // Chunks of masonry hanging at any height.
+  // Chunks of masonry hanging at any height, most of them with one way past spiked shut.
   blocks: { min: 0.35, weight: () => 1.2, build(b) {
-    b.widen();
+    b.widen(171);
     const n = b.rng.int(2, 3 + Math.round(b.d * 2));
+    let side = b.side();
     for (let i = 0; i < n; i++) {
-      b.gap(b.beat * b.rng.range(0.5, 0.8));
+      b.gap(b.beat * b.rng.range(0.6, 0.85));
       const h = b.rng.int(28, 60), w = b.rng.int(28, 52);
       b.beam(b.cx, b.beamY(h), w, h);
+      if (b.rng.chance(0.75)) {
+        const count = b.rng.int(2, 3);
+        b.spikesAt(side, Math.round(b.cx + (w - count * CONFIG.SPIKE_W) / 2), side > 0 ? b.floorY : b.ceilY, count);
+        side = b.turn(side, 0.85);
+      }
       b.advance(w);
     }
     b.gap(b.beat * 0.3);
@@ -1186,13 +1212,13 @@ const PATTERNS = {
 
   // Free-form: beams and blocks laid at random, with trouble on any face.
   ruins: { min: 0.42, weight: d => 1 + d, build(b) {
-    b.widen(); b.gap(b.beat * 0.4);
+    b.widen(156); b.gap(b.beat * 0.4);
     const r = b.rng, n = r.int(3, 4 + Math.round(b.d * 3));
     for (let i = 0; i < n; i++) {
       const thick = r.chance(0.3), h = thick ? r.int(26, 50) : r.int(12, 18), w = thick ? r.int(28, 60) : b.v * r.range(0.3, 0.9);
       const p = b.beam(b.cx, b.beamY(h), w, h);
-      if (!thick && r.chance(0.45)) { if (r.chance(0.6)) b.spikesOn(p, b.side(), 0.45, 1); else if (w > 90 && b.guardOn) b.guardOn(p, b.side(), 0.7); }
-      if (r.chance(0.35)) { const side = b.side(); b.spikesAt(side, Math.round(p.x + w * r.range(0.1, 0.6)), side > 0 ? b.floorY : b.ceilY, r.int(2, 4)); }
+      if (!thick && r.chance(0.45)) { if (r.chance(0.6)) b.spikesOn(p, b.side(), 0.45, 1); else if (w > 90 && b.guardOn && livesIn('gargoyle', b.room)) b.guardOn(p, b.side(), 0.7); }
+      if (r.chance(0.55)) { const side = b.side(); b.spikesAt(side, Math.round(p.x + w * r.range(0.1, 0.6)), side > 0 ? b.floorY : b.ceilY, r.int(2, 4)); }
       b.advance(w); b.gap(b.beat * r.range(0.25, 0.6));
     }
   } },
@@ -1202,12 +1228,12 @@ const PATTERNS = {
     const n = b.rng.int(3, 3 + Math.round(b.d * 2));
     for (let i = 0; i < n; i++) {
       if (i) b.gap(b.beat * b.rng.range(0.85, 1.05));
-      placeObstacle(b, side, ['wall', 'spikes', 'pit', ...Object.keys(OBSTACLES)]);
+      placeObstacle(b, side, ['wall', 'spikes', 'pit', ...Object.keys(OBSTACLES).filter(name => livesIn(name, b.room))]);
       side = b.turn(side, 0.85);
     }
   } },
 };
-const PATTERN_NAMES = Object.keys(PATTERNS);                 // ENEMIES adds to all of these: PATTERNS, FEEL and ROOMS
+const PATTERN_NAMES = Object.keys(PATTERNS);                 // ENEMIES adds to all of these: PATTERNS, FEEL and HOMES
 /** What a pattern feels like to play. Neighbours should not feel the same. */
 const FEEL = {};
 for (const [feel, names] of Object.entries({
@@ -1215,17 +1241,25 @@ for (const [feel, names] of Object.entries({
   riding: 'island causeway steps skyway blocks ruins fork', doing: 'lifts crumbling springs', squeeze: 'narrow elevate window',
 })) for (const n of names.split(' ')) FEEL[n] = feel;
 
-/** Six rooms the castle cycles through. Each leans on some patterns: these, and those of any enemy that names it. */
+/**
+ * The rooms of the castle, in a new order each run. Each has a look of its own (see ROOM_LOOKS), leans on some patterns,
+ * and is home to its own enemies: those that name it in `rooms`. An enemy that names none turns up everywhere.
+ * `shapes` are the [floor, ceiling] heights its corridor keeps coming back to, taking turns: see SectionBuilder.widen.
+ */
 const ROOMS = [
-  { name: 'SUNSET GALLERY', favours: ['floorWall', 'ceilWall', 'island', 'steps', 'springs'] },
-  { name: 'TIMBER PASSAGE', favours: ['narrow', 'elevate', 'saws', 'sweepers', 'fork', 'lifts'] },
-  { name: 'CHAMBER OF WINDOWS', favours: ['open', 'window', 'blocks', 'skyway'] },
-  { name: 'FLOWER GALLERY', favours: ['alternate', 'steps', 'springs'] },
-  { name: 'OPEN COLONNADE', favours: ['pits', 'causeway', 'skyway', 'crumbling'] },
-  { name: 'GOLDEN COURT', favours: ['spikeField', 'sweepers', 'gauntlet', 'ruins', 'fork', 'crumbling', 'lifts'] },
+  { name: 'SUNSET GALLERY', shapes: [[224, 38], [224, 53]], favours: ['floorWall', 'ceilWall', 'island', 'steps', 'springs'] },
+  { name: 'TIMBER PASSAGE', shapes: [[209, 53], [224, 68]], favours: ['narrow', 'elevate', 'saws', 'sweepers', 'fork', 'lifts'] },
+  { name: 'MOONLIT CHAMBER', shapes: [[224, 68], [224, 53]], favours: ['open', 'window', 'blocks', 'skyway'] },
+  { name: 'GLASSHOUSE', shapes: [[209, 53], [224, 53]], favours: ['alternate', 'steps', 'springs', 'spikeField'] },
+  { name: 'OPEN COLONNADE', shapes: [[194, 38], [209, 38]], favours: ['pits', 'causeway', 'skyway', 'crumbling'] },
+  { name: 'GOLDEN COURT', shapes: [[224, 38], [209, 53]], favours: ['sweepers', 'gauntlet', 'ruins', 'fork', 'crumbling', 'lifts'] },
 ];
-const ROOM_LENGTH = 4200;
-const roomAt = x => Math.floor(Math.max(0, x) / ROOM_LENGTH) % ROOMS.length;
+const ROOM_LENGTH = 6600;                       // px of running. Fights don't count
+const SHAPE_LENGTH = 2200;                      // px before a room goes on to its next shape
+const shapeAt = (room, x) => { const S = ROOMS[room].shapes, [floor, ceil] = S[Math.floor(Math.max(0, x) / SHAPE_LENGTH) % S.length]; return { floor, ceil }; };
+/** Which rooms each enemy pattern, obstacle and haunt belongs to, by name. null is everywhere. Filled in by ENEMIES. */
+const HOMES = {};
+const livesIn = (name, room) => !HOMES[name] || HOMES[name].includes(room);
 
 /** Running distance (px) that fills the boss meter on its own: longer for later bosses, and the faster you go. */
 const bossMeter = (i, speed) => speed * Math.min(CONFIG.BOSS_MOST, CONFIG.BOSS_FIRST + CONFIG.BOSS_STEP * i);
@@ -1266,7 +1300,7 @@ class LevelGenerator {
 
   builder() {
     const d = this.depth(this.x);
-    return new SectionBuilder(this.x, this.floorY, this.ceilY, Difficulty.speed(this.x), d, this.rng, this.habit * CONFIG.LEAN);
+    return new SectionBuilder(this.x, this.floorY, this.ceilY, Difficulty.speed(this.x), d, this.rng, this.habit * CONFIG.LEAN, this.world.roomAt(this.x));
   }
 
   /** How difficult to make the terrain at `x`. */
@@ -1277,7 +1311,8 @@ class LevelGenerator {
 
   push(seg) {
     this.fresh();
-    seg.theme = roomAt(seg.x);
+    seg.theme = this.world.roomAt(seg.x);
+    seg.entry = !!this.prev && this.prev.theme !== seg.theme;
     this.toyAt = Math.max(this.toyAt, ...this.toys(seg).map(t => t[1]));
     this.world.segments.push(seg);
     this.prev = seg;
@@ -1370,18 +1405,20 @@ class LevelGenerator {
 
   choosePattern(d) {
     if (trying && trying.patterns) return this.rng.pick(Object.keys(trying.patterns));
-    const fav = ROOMS[roomAt(this.x)].favours;
-    let total = 0;
+    const room = this.world.roomAt(this.x), fav = ROOMS[room].favours;
+    let land = 0, foes = 0, awake = 0;
     const w = this.w || (this.w = new Array(PATTERN_NAMES.length));
     for (let i = 0; i < PATTERN_NAMES.length; i++) {
       const name = PATTERN_NAMES[i], p = PATTERNS[name];
       const fade = p.min === 0 ? 1 : clamp((d - p.min) / 0.08, 0, 1);
-      w[i] = name === this.last ? 0 : Math.max(0, p.weight(d)) * fade * (fav.includes(name) ? 1.9 : 1);
+      w[i] = name === this.last || !livesIn(name, room) ? 0 : Math.max(0, p.weight(d)) * fade * (fav.includes(name) ? 1.9 : 1);
       if (name === 'floorWall' || name === 'ceilWall') w[i] *= 1 + (name === 'floorWall' ? 2 : -2) * this.habit * CONFIG.LEAN;
       this.recent.forEach((o, k) => { if (o.name === name) w[i] *= [0, 0.25, 0.5][k]; else if (!k && FEEL[o.name] === FEEL[name]) w[i] *= 0.4; });
-      total += w[i];
+      if (name in HOMES) { foes += w[i]; if (w[i]) awake = Math.max(awake, fade); } else land += w[i];
     }
-    let r = this.rng.next() * total;
+    const share = CONFIG.ENEMY_SHARE * awake, k = foes ? share / (1 - share) * land / foes : 0;
+    for (let i = 0; i < w.length; i++) if (PATTERN_NAMES[i] in HOMES) w[i] *= k;
+    let r = this.rng.next() * (land + foes * k);
     for (let i = 0; i < w.length; i++) if ((r -= w[i]) < 0) return PATTERN_NAMES[i];
     return 'corridor';
   }
@@ -1515,11 +1552,14 @@ class World {
     this.seed = seed;
     this.segments = [];
     this.env = new Env();
+    this.order = []; this.deal = new RNG(seed ^ 0x5f3759df);      // the rooms, as they are dealt out
+    this.start = 0; this.skip = 0; this.held = Infinity;          // see roomAt
     this.gen = new LevelGenerator(this, seed);
   }
   /** `at`: where the runner starts, in px. Beyond 0 only for runs from the level select. */
   static fresh(seed, at = 0) {
     const w = new World(seed);
+    w.skip = at;
     w.gen.begin(at - 420);
     w.gen.opening = at + 260;
     w.ensure(at);
@@ -1538,6 +1578,18 @@ class World {
   }
   speedAt(x) { return Difficulty.speed(x); }
 
+  /** The room at `x`: an index into ROOMS. The whole of a fight is in the room it began in. */
+  roomAt(x) {
+    const k = Math.floor(Math.max(this.start, Math.min(x, this.held) - this.skip) / ROOM_LENGTH), O = this.order;
+    while (O.length <= k) {                    // every room once, in any order, before any comes round again
+      const bag = ROOMS.map((_, i) => i).filter(i => !trying || livesIn(trying.name, i));
+      for (let i = bag.length - 1; i > 0; i--) { const j = this.deal.int(0, i); [bag[i], bag[j]] = [bag[j], bag[i]]; }
+      if (bag.length > 1 && bag[0] === O[O.length - 1]) bag.push(bag.shift());
+      O.push(...bag);
+    }
+    return O[k];
+  }
+
   /** Drop terrain that is still off screen, so a change of plan arrives promptly. */
   rewrite(x) {
     const S = this.segments;
@@ -1545,7 +1597,7 @@ class World {
     this.gen.rewindTo(S[S.length - 1]);
   }
   /** Returns the world x of the boss gate. */
-  callBoss(x) { this.rewrite(x); return this.gen.emitApproach(); }
+  callBoss(x) { this.rewrite(x); this.held = this.gen.x; return this.gen.emitApproach(); }
   /** Easier terrain, while something is haunting the runner. Returns where it starts. */
   haunt(x) {
     this.gen.haunted = true;
@@ -1556,6 +1608,10 @@ class World {
   }
   endBoss(x) {
     this.rewrite(x);
+    if (this.held < Infinity) {                // carry on through the room from where the fight broke in
+      this.start = this.held - this.skip;
+      this.skip += this.gen.x - this.held; this.held = Infinity;
+    }
     this.gen.arena = false;
     this.gen.emitCorridor(0.7);
   }
@@ -2099,8 +2155,8 @@ class EncounterManager {
   }
   /** Let in one of the enemies that keep pace with the runner, if it is time for any. Not when a fight is nearly due. */
   haunt(game) {
-    const d = Difficulty.at(game.player.x), fits = HAUNTS.filter(e => trying ? e === trying : d >= e.haunt.min && !e.trial);
-    if (!fits.length || this.charge > 0.75 || this.flowers >= CONFIG.FLOWERS) { this.hauntIn = 5; return; }
+    const d = Difficulty.at(game.player.x), room = game.world.roomAt(game.player.x + CONFIG.IN_VIEW), fits = HAUNTS.filter(e => trying ? e === trying : d >= e.haunt.min && !e.trial && livesIn(e.name, room));
+    if (!fits.length || this.charge > 0.75 || this.flowers >= CONFIG.FLOWERS) { this.hauntIn = 1; return; }
     const e = fits[Math.floor(Math.random() * fits.length)];
     game.haunt = Object.assign(e.haunt.begin(game, game.world.haunt(game.player.x)), { type: e.haunt });
   }
@@ -2417,6 +2473,37 @@ const PAL = {
   water: '#7a7786', waterLo: '#646172', foam: '#d0dce4', pad: '#58683c', pad2: '#70824a',
   sky: ['#70284e', '#98344e', '#c04c40', '#dc7044'],
 };
+
+/**
+ * What sets each room apart, in the order of ROOMS. `pal` stands in for those colours of PAL while its terrain is painted: walkways,
+ * walls, platforms, water and sky. The bright faces that kill are left alone, so they mean the same everywhere.
+ * `ramp` recolours the wall behind, from its shadows to its lights, by as much as `mix`.
+ */
+const ROOM_LOOKS = [
+  { pal: {} },
+  { mix: 0.6, ramp: ['#0c0602', '#5a3816', '#e0a050'], pal: {
+    rail: '#a8763a', railHi: '#e8c080', railLo: '#4e3014', plank: '#6e4420', plankLo: '#4a2c12', seam: '#a87038', c1: '#4a2c12', c2: '#6e4420', c3: '#8e5c2c', b2: '#2e1a0c',
+    wood: '#5a3a18', wood2: '#38220e', moss: '#7a6a3a', moss2: '#4a4024', water: '#5c5044', waterLo: '#4a3e34', sky: ['#5a3018', '#7c4420', '#a4642c', '#cc8c44'] } },
+  { mix: 0.88, ramp: ['#04060f', '#28386c', '#a8c0f0'], pal: {
+    rail: '#6c7cb8', railHi: '#b8c8f8', railLo: '#2c3468', plank: '#2c3464', plankLo: '#1e2448', seam: '#5a6cb0', c1: '#28305c', c2: '#3a4684', c3: '#5464a8', b2: '#1a2044',
+    wood: '#242c50', wood2: '#161c38', moss: '#3c5470', moss2: '#26384c', water: '#4a5a88', waterLo: '#364470', sky: ['#141c44', '#1e2c60', '#30447c', '#4c64a0'] } },
+  { mix: 0.8, ramp: ['#040c08', '#2c5c3c', '#b0d890'], pal: {
+    rail: '#7a9a48', railHi: '#c8e090', railLo: '#34481c', plank: '#2e5430', plankLo: '#1e3c22', seam: '#6aa05a', c1: '#24482c', c2: '#366c40', c3: '#4e9058', b2: '#18301e',
+    wood: '#2e4420', wood2: '#1c2c14', moss: '#6a9a4a', moss2: '#3c6030', water: '#5a8878', waterLo: '#467064', sky: ['#3a6a5a', '#5a9070', '#8ab880', '#c0dc98'] } },
+  { mix: 0.82, ramp: ['#0c1216', '#4c7484', '#b4d0cc'], pal: {
+    rail: '#a8a090', railHi: '#f0ece0', railLo: '#545048', plank: '#6a6864', plankLo: '#4c4a48', seam: '#98948c', c1: '#545250', c2: '#76726e', c3: '#98948c', b2: '#383634',
+    wood: '#4c4a48', wood2: '#302e2e', moss: '#5c7a5c', moss2: '#3c5440', water: '#6a90a0', waterLo: '#547684', sky: ['#3c6478', '#5c8898', '#88acb0', '#c0d0c4'] } },
+  { mix: 0.85, ramp: ['#0a0608', '#3a2a1a', '#7c6238'], pal: {
+    rail: '#c89838', railHi: '#ffe898', railLo: '#6a4814', plank: '#5e2a72', plankLo: '#421a52', seam: '#a06cb0', c1: '#3c1a48', c2: '#5c2c6c', c3: '#80489a', b2: '#281030',
+    wood: '#3c2440', wood2: '#241428', moss: '#8a6a30', moss2: '#5a4420', water: '#6a5a78', waterLo: '#524460', sky: ['#4a2458', '#7c3c6c', '#b86060', '#e8a050'] } },
+];
+/** Do some painting in the colours of a room. */
+function inRoom(room, paint) {
+  const pal = ROOM_LOOKS[room].pal, was = {};
+  for (const k in pal) { was[k] = PAL[k]; PAL[k] = pal[k]; }
+  paint();
+  Object.assign(PAL, was);
+}
 
 /** 5x7 bitmap font. Two hex digits per row. */
 const PixelFont = {
@@ -2846,13 +2933,15 @@ class SpriteBank {
 /** Paints a section's static architecture once, into its own strip. */
 const SegmentPainter = {
   spare: [],
-  paint(seg) {
+  paint(seg) { inRoom(seg.theme, () => this.paintAll(seg)); },
+  paintAll(seg) {
     const cv = seg.canvas || this.spare.pop() || makeCanvas(1, 1);
     cv.width = seg.w; cv.height = CONFIG.VIEW_H;   // also clears
     const c = cv.getContext('2d');
     c.save();
     c.translate(-seg.x, 0);
     this.posts(c, seg);
+    if (seg.entry) this.arch(c, seg);
     for (const s of seg.saws) if (!s.amp) { R(c, s.x - 1, s.top, 3, s.bot - s.top, PAL.k); for (let y = s.top + 3; y < s.bot; y += 6) R(c, s.x, y, 1, 2, PAL.s2); }
     if (seg.gateX) this.gate(c, seg.gateX, CONFIG.ARENA_CEIL, CONFIG.ARENA_FLOOR);
     for (const m of seg.movers) if (m.kind === 'lift') for (const x of [m.x + 14, m.x + m.w - 17]) {      // the rails a lift runs on
@@ -2882,6 +2971,15 @@ const SegmentPainter = {
       R(c, x - 3, u, 13, 3, PAL.wood); R(c, x - 3, f - 3, 13, 3, PAL.wood); R(c, x - 1, u + 3, 9, 2, PAL.wood2);
     }
   },
+  /** The way into another room, standing behind the runner. */
+  arch(c, seg) {
+    const x = seg.x + 24, f = this.levelAt(seg.floorPieces, x), u = this.levelAt(seg.ceilPieces, x);
+    if (f === null || u === null) return;
+    R(c, x - 17, u, 34, f - u, PAL.k); R(c, x - 15, u, 30, f - u, PAL.wood2); R(c, x - 15, u, 4, f - u, PAL.wood); R(c, x + 11, u, 4, f - u, PAL.wood);
+    for (let y = u + 14; y < f - 8; y += 22) { R(c, x - 11, y, 22, 1, PAL.wood); this.stud(c, x, y + 11); }
+    for (const y of [u, f - 8]) { R(c, x - 21, y, 42, 8, PAL.k); R(c, x - 20, y + 1, 40, 6, PAL.rail); R(c, x - 20, y + 1, 40, 1, PAL.railHi); }
+  },
+  stud(c, x, y) { for (let i = -4; i <= 4; i++) { const w = 4 - Math.abs(i); R(c, x - w, y + i, w * 2 + 1, 1, PAL.railLo); } R(c, x - 1, y - 1, 3, 3, PAL.rail); },
   levelAt(pieces, x) { for (const p of pieces) if (x >= p.x && x < p.x + p.w) return p.hole ? null : p.y; return null; },
 
   /**
@@ -3037,7 +3135,7 @@ const SegmentPainter = {
 class Backdrop {
   constructor() {
     this.farW = 256; this.midW = 320;
-    this.far = ROOMS.map((_, i) => this.paintFar(i));
+    this.far = this.paintFar(ROOMS.findIndex(o => o.name === 'OPEN COLONNADE'));      // the only room you can see out of
     this.mid = ROOMS.map((_, i) => this.paintMid(i));
   }
   tile(w) { const cv = makeCanvas(w, CONFIG.VIEW_H); return [cv, cv.getContext('2d')]; }
@@ -3055,10 +3153,66 @@ class Backdrop {
   paintFar(room) {
     const [cv, c] = this.tile(this.farW);
     this.sunset(c, 0, 0, this.farW, 210, room + 3);
-    R(c, 0, 0, this.farW, 270, 'rgb(24 4 14 / .55)');
+    R(c, 0, 0, this.farW, 270, 'rgb(24 4 14 / .12)');
     for (let x = 0; x < this.farW; x += 8) { const h = 20 + Math.round(8 * Math.sin(x / 256 * Math.PI * 6) + 5 * Math.sin(x / 256 * Math.PI * 14)); R(c, x, 200 - h, 8, h + 70, '#241420'); }
     for (const x of [30, 158]) { R(c, x, 0, 14, 270, '#2c1018'); R(c, x + 2, 0, 3, 270, '#3c1820'); R(c, x - 3, 66, 20, 4, '#3c1820'); }
+    this.recolour(cv, room);
     return cv;
+  }
+
+  /** Give a finished picture the room's own range of colours. */
+  recolour(cv, room) {
+    const { ramp, mix } = ROOM_LOOKS[room];
+    if (!ramp) return;
+    const c = cv.getContext('2d'), im = c.getImageData(0, 0, cv.width, cv.height), d = im.data;
+    const [lo, mid, hi] = ramp.map(h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)));
+    for (let i = 0; i < d.length; i += 4) {
+      const v = Math.min(1, (d[i] * 0.35 + d[i + 1] * 0.5 + d[i + 2] * 0.15) / 190), [a, b, k] = v < 0.4 ? [lo, mid, v / 0.4] : [mid, hi, (v - 0.4) / 0.6];
+      for (let j = 0; j < 3; j++) d[i + j] = lerp(d[i + j], lerp(a[j], b[j], k), mix);
+    }
+    c.putImageData(im, 0, 0);
+  }
+  /** Things only this room has, in their own colours. Muted, like the rest of the wall. */
+  furnish(c, room, W) {
+    if (room === 1) {                       // stores: crates and barrels
+      const crate = (x, y, n) => { R(c, x, y, n, n, '#2a180a'); R(c, x + 1, y + 1, n - 2, n - 2, '#6a4420'); for (let i = 7; i < n - 2; i += 7) R(c, x + i, y + 1, 1, n - 2, '#3a220e'); R(c, x + 1, y + 1, n - 2, 3, '#8a5c2c'); R(c, x + 1, y + n - 4, n - 2, 3, '#8a5c2c'); };
+      const barrel = (x, y) => { R(c, x, y + 2, 22, 26, '#2a180a'); R(c, x + 1, y, 20, 30, '#2a180a'); R(c, x + 2, y + 1, 18, 28, '#74481e'); R(c, x + 6, y + 1, 2, 28, '#8e5e2c'); for (const o of [5, 21]) R(c, x + 1, y + o, 20, 3, '#54504a'); };
+      crate(40, 157, 28); crate(72, 163, 22); crate(48, 133, 24); barrel(150, 155); barrel(176, 155); crate(252, 157, 28); crate(262, 131, 26); barrel(294, 155);
+    } else if (room === 2) {                // one moon, and stars
+      const pane = [[128, 62], [22, 62], [234, 62]];
+      disc(c, 158, 92, 15, '#7c90c8'); disc(c, 158, 92, 13, '#c4d2f4'); disc(c, 153, 88, 3, '#a4b4e0'); disc(c, 163, 97, 2, '#a4b4e0');
+      for (const [x, y] of pane) for (let i = 0; i < 9; i++) { const X = x + 4 + (i * 23 + x) % 50, Y = y + 4 + (i * 31 + x) % 74; if (Math.hypot(X - 158, Y - 92) > 20) R(c, X, Y, 1 + i % 2, 1 + i % 2, '#a8bcf0'); }
+      for (const [x, y] of pane) { for (let i = 12; i < 58; i += 13) R(c, x + i, y, 2, 104, '#080c1c'); for (let j = 14; j < 104; j += 15) R(c, x, y + j, 58, 2, '#080c1c'); }
+      for (const [x] of pane) for (let i = 0; i < 6; i++) { c.globalAlpha = 0.1; R(c, x - 6 - i * 3, 170 + i * 16, 58, 16, '#a8c0f0'); c.globalAlpha = 1; }      // moonlight on the wall
+    } else if (room === 3) {                // glass from end to end, and what grows behind it
+      for (let x = 0; x < W; x += 40) {
+        R(c, x, 40, 3, 146, '#12281a'); R(c, x + 3, 40, 1, 146, '#5a8c5c');
+        for (let i = 0; i < 40; i++) { const y = 74 - Math.round(24 * Math.sin(i / 40 * Math.PI)); R(c, x + i, y, 1, 3, '#12281a'); R(c, x + i, y + 3, 1, 1, '#5a8c5c'); }
+      }
+      for (const [x, h, k] of [[20, 92, 1], [104, 70, -1], [178, 100, 1], [262, 78, -1]]) {      // palms
+        for (let i = 0; i < h; i++) R(c, x + Math.round(Math.sin(i / h * 2) * 6 * k), 186 - i, 3, 1, i % 6 ? '#3a4a24' : '#54683a');
+        const X = x + Math.round(Math.sin(2) * 6 * k), Y = 186 - h;
+        for (const [dx, dy] of [[1, -0.5], [-1, -0.5], [1, 0.15], [-1, 0.15], [0.4, -1], [-0.4, -1]]) for (let i = 0; i < 28; i++) { const px = X + dx * i, py = Y + dy * i + i * i * 0.022; R(c, Math.round(px), Math.round(py), 3, 3 + (i % 3), i % 4 ? '#3c7040' : '#5a9450'); }
+      }
+      for (const [x, col] of [[62, '#a85a78'], [146, '#b8a04c'], [226, '#a85a78'], [304, '#b8a04c']]) { R(c, x, 40, 1, 40, '#3c5c34'); R(c, x - 6, 78, 13, 6, '#5c4028'); for (let i = 0; i < 5; i++) { R(c, x - 8 + i * 4, 82 + (i * 5) % 9, 2, 6, '#4c7c3c'); R(c, x - 8 + i * 4, 88 + (i * 5) % 9, 3, 3, col); } }
+    } else if (room === 4) {                // pale fluted columns
+      for (const x of [10, 90, 170, 250]) {
+        R(c, x - 3, 64, 26, 206, '#161a1a'); R(c, x - 2, 64, 24, 206, '#7c8480');
+        for (let i = 3; i < 22; i += 5) { R(c, x - 2 + i, 76, 2, 200, '#565e5c'); R(c, x + i, 76, 1, 200, '#98a29c'); }
+        R(c, x - 7, 64, 34, 6, '#a4aca4'); R(c, x - 5, 70, 30, 4, '#6a726e'); R(c, x - 5, 174, 30, 5, '#6a726e'); R(c, x - 7, 179, 34, 7, '#a4aca4');
+      }
+      for (const [x, y] of [[52, 92], [66, 86], [216, 100], [230, 95]]) for (const k of [-1, 1]) { R(c, x + k * 3 - 1, y - 1, 3, 1, '#2c383c'); R(c, x + k * 5 - 1, y - 2, 2, 1, '#2c383c'); }      // birds, far off
+    } else if (room === 5) {                // banners, and a hoard along the wall. Darker than real gold, and never purple: that is what you run on
+      for (const x of [62, 142, 222, 302]) {
+        R(c, x - 14, 40, 28, 74, '#12080a'); R(c, x - 12, 40, 24, 70, '#3c181c'); R(c, x - 12, 40, 3, 70, '#5c4420'); R(c, x + 9, 40, 3, 70, '#5c4420');
+        for (let i = 0; i < 12; i++) R(c, x - 12 + i, 110 + i, 24 - i * 2, 1, '#3c181c');
+        for (let i = -9; i <= 9; i++) { const w = 9 - Math.abs(i); R(c, x - (w >> 1), 74 + i, w, 1, '#6e5428'); }
+      }
+      for (const [x, w, h] of [[20, 58, 24], [108, 40, 15], [180, 66, 28], [270, 46, 18]]) for (let i = 0; i < h; i += 3) {
+        const k = Math.round(w * (1 - (i / h) ** 1.6));
+        for (let j = 0; j < k; j += 5) R(c, x + (w - k) / 2 + j + (i % 2) * 2, 184 - i, 4, 2, (i + j) % 4 === 0 ? '#84683a' : (i + j) % 3 ? '#5e4822' : '#443214');
+      }
+    }
   }
 
   /* ---- wall furniture. All muted: anything bright in this game is worth reacting to ---- */
@@ -3156,6 +3310,8 @@ class Backdrop {
       for (let x = 0; x < W; x += 20) { R(c, x + 3, 60, 14, 1, '#8a6220'); R(c, x + 9, 61, 2, 4, '#6b4713'); R(c, x + 8, 65, 4, 2, '#a87c34'); }
     }
     this.dado(c, W);
+    this.recolour(cv, room);
+    this.furnish(c, room, W);
     return cv;
   }
 }
@@ -3201,9 +3357,20 @@ class Renderer {
   /** Distance from player to boss that keeps the boss on screen. */
   bossOffset() { return Math.min(330, this.W - this.originX - 54); }
 
-  layer(pick, tileW, factor, cam) {
-    const off = this.snap(cam * factor);
-    for (let i = Math.floor(off / tileW); i * tileW - off < this.W; i++) this.ctx.drawImage(pick(i * tileW / factor), i * tileW - off, 0);
+  layer(img, factor, cam) {
+    const off = this.snap(cam * factor), w = img.width;
+    for (let i = Math.floor(off / w); i * w - off < this.W; i++) this.ctx.drawImage(img, i * w - off, 0);
+  }
+  /** The wall behind, changing from one room's to the next's at the doorway between them. */
+  walls(world, cam) {
+    const c = this.ctx, mid = this.backdrop.mid;
+    let from = 0, room = -1;
+    const show = to => {
+      if (room >= 0 && to > from) { c.save(); c.beginPath(); c.rect(from, 0, to - from, CONFIG.VIEW_H); c.clip(); this.layer(mid[room], 0.45, cam); c.restore(); }
+      from = Math.max(from, to);
+    };
+    for (const s of world.segments) if (s.theme !== room) { show(Math.min(this.W, this.snap(s.x + 24 - cam))); room = s.theme; }
+    show(this.W);
   }
 
   draw(game, alpha) {
@@ -3216,8 +3383,8 @@ class Renderer {
     c.setTransform(S, 0, 0, S, Math.round((Math.random() - 0.5) * amp) * S, Math.round((Math.random() - 0.5) * amp) * S);
 
     const b = this.backdrop;
-    this.layer(x => b.far[roomAt(x)], b.farW, 0.2, cam);
-    this.layer(x => b.mid[roomAt(x)], b.midW, 0.45, cam);
+    this.layer(b.far, 0.2, cam);
+    this.walls(game.world, cam);
 
     if (game.haunt) game.haunt.type.draw(this, game.haunt, game, t);
     const segs = game.world.segments;
@@ -3227,7 +3394,7 @@ class Renderer {
       if (!s.canvas || s.dirty) { SegmentPainter.paint(s); this.owned.add(s); }
       c.drawImage(s.canvas, s.x - cam, 0);
     }
-    for (const s of segs) for (const m of s.movers) if (m.x < cam + this.W + 8 && m.x + m.w > cam - 8) this.platform(m, cam, px, t);
+    for (const s of segs) for (const m of s.movers) if (m.x < cam + this.W + 8 && m.x + m.w > cam - 8) inRoom(s.theme, () => this.platform(m, cam, px, t));
     for (const s of segs) {
       if (s.x > cam + this.W + 60 || s.x + s.w < cam - 60) continue;
       for (const h of s.hazards) if (h.kind !== 'spikes' && !(ENEMY_HAZARDS[h.kind] && !ENEMY_HAZARDS[h.kind].draw) && (!h.taken || h.squashed && t - h.squashed < 0.5)) { h.place(px); this.hazard(h, cam, t); }
@@ -3544,7 +3711,8 @@ class Renderer {
  *              One that can be landed on has `bounce`, and calls game.onBounce when it is
  *   movers     { kind: { draw(view, m, x, px, t), tick(game, m), path(m, px), weight } } things that are solid
  *   build      { method } added to SectionBuilder, to be called by patterns
- *   patterns   { name: { min, weight(d), build(b), feel, rooms } } see PATTERNS, FEEL and ROOMS
+ *   rooms      [names] the only rooms it turns up in: see ROOMS. Leave it out for everywhere
+ *   patterns   { name: { min, weight(d), build(b), feel } } see PATTERNS and FEEL
  *   obstacle   (b, side) => {} if it will also do as one obstacle among others in a gauntlet
  *   sprites    () => ({ name: canvas }) added to view.art
  *   haunt      { min, every, begin, press, tick, draw } for one that keeps pace with the runner and meddles with the switch
@@ -3579,16 +3747,17 @@ function addEnemy(e) {
     if (e.movers[kind].weight) DISTINCT.push({ kind, weight: e.movers[kind].weight, mover: true });
     if (e.movers[kind].path) MOVER_PATHS[kind] = e.movers[kind].path;
   }
+  const homes = e.rooms ? e.rooms.map(room => {
+    const i = ROOMS.findIndex(o => o.name === room);
+    if (i < 0) throw new Error(`${e.name}: there is no room called ${room}`);
+    return i;
+  }) : null;
+  for (const name of [e.name, ...Object.keys(e.patterns || {})]) HOMES[name] = homes;
   if (e.trial) return;                        // its patterns can be built, but are never chosen
   for (const name in e.patterns) {
     const p = e.patterns[name];
     PATTERN_NAMES.push(name);
     FEEL[name] = p.feel;
-    for (const room of p.rooms || []) {
-      const r = ROOMS.find(o => o.name === room);
-      if (!r) throw new Error(`${e.name}: there is no room called ${room}`);
-      r.favours.push(name);
-    }
   }
 }
 
@@ -3696,7 +3865,7 @@ class Game {
   begin(world, at = 0) {
     this.world = world;
     this.player = new Player(at, world.levels(at).floor - HH);
-    this.boss = null; this.haunt = null; this.chain = 0; this.chainEnd = 0; this.phase = 'run'; this.speed = 0; this.cause = 0; this.queued = false; this.acc = 0;
+    this.boss = null; this.haunt = null; this.room = -1; this.chain = 0; this.chainEnd = 0; this.phase = 'run'; this.speed = 0; this.cause = 0; this.queued = false; this.acc = 0;
     this.rescue = 0; this.rescuing = false; this.hold = 0; this.runPace = this.pace;
     this.stats = { bosses: 0, counters: 0, bonus: 0 };
     this.distance = at / CONFIG.UNITS_PER_M;
@@ -4061,6 +4230,8 @@ class Game {
       if (b.duel) ; else if (b.state === 'dead' && Math.random() < 0.12) this.particles.burst(b.x + (Math.random() - 0.5) * 50, b.y + (Math.random() - 0.5) * 70, 10, 120, [PAL.g3, PAL.g4, PAL.c3], 0.5, 4, 100);
       else if (b.state !== 'dead' && Math.random() < 0.15) this.particles.add(b.x + (Math.random() - 0.5) * 34, b.type.hover ? b.y + b.type.h / 2 : b.arena.floorY - 2, -30, -20 * Math.random(), 0.5, 3, b.type.hover ? PAL.f1 : PAL.rail, b.type.hover ? 60 : 0);
     }
+    const room = w.roomAt(p.x);
+    if (this.phase === 'run' && room !== this.room && !this.haunt && !(this.ui.noticeTimer > 0)) { this.room = room; this.ui.notice(ROOMS[room].name, '', 1.5); }
     this.encounters.update(this, dx);
     w.ensure(p.x);
     w.cull(p.x);
@@ -4217,7 +4388,7 @@ function boot() {
   return game;
 }
 
-const API = { CONFIG, DEATH, Difficulty, World, Game, Boss, Plan, Env, TravelEnv, ArenaEnv, TrajectoryValidator, CollisionSystem, SectionBuilder, ENEMIES, tryOut, Projectile, PATTERNS, BOSS_TYPES, DUELS, duelType, SONGS, SCALES, Solid, AudioSystem, MOVES, Lineup, Party, RNG, ROSTER, HW, HH };
+const API = { CONFIG, DEATH, Difficulty, World, Game, Boss, Plan, Env, TravelEnv, ArenaEnv, TrajectoryValidator, CollisionSystem, SectionBuilder, ENEMIES, ROOMS, tryOut, Projectile, PATTERNS, BOSS_TYPES, DUELS, duelType, SONGS, SCALES, Solid, AudioSystem, MOVES, Lineup, Party, RNG, ROSTER, HW, HH };
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 else window.CrimsonVault = Object.assign(API, { game: boot() });
 })();

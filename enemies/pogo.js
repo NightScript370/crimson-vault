@@ -68,6 +68,7 @@
 
   return {
     name: 'pogo',
+    rooms: ['SUNSET GALLERY'],
     sizes: { pogo: { w: 20, h: 40 } },
     hazards: { pogo: { draw, tick, weight: 2 } },
     sprites: () => ({ pogo: outlined(spriteFrom(doubled(SHAPE), COLOURS), '#ffe0a0') }),
@@ -81,16 +82,18 @@
     patterns: {
       // Someone going your way.
       pogos: {
-        feel: 'reading', rooms: ['SUNSET GALLERY', 'OPEN COLONNADE'],
-        min: 0.15, weight: () => 1.3,
+        feel: 'reading',
+        min: 0.08, weight: () => 1.3,
         build(b) {
-          b.widen();
+          b.open();
           const r = b.rng, side = b.side(), from = b.cx, two = b.d > 0.35 && r.chance(0.45), second = b.v * b.beat * 1.7;
           const level = from + AHEAD, stop = level + (two ? second : 0) + b.v * 0.35;
           // Something to do while he is still ahead, on the side he is not on.
-          if (r.chance(0.7)) { const n = r.int(2, 5); b.spikesAt(-side, Math.round(from + AHEAD * r.range(0.3, 0.55)), side > 0 ? b.ceilY : b.floorY, n); }
+          if (r.chance(0.85)) { const n = r.int(2, 5); b.spikesAt(-side, Math.round(from + AHEAD * r.range(0.4, 0.55)), side > 0 ? b.ceilY : b.floorY, n); }
           b.perch(level - r.int(110, 150), b.mid);
-          b.advance(AHEAD);
+          // And a spring pad to play with first. He hops along here himself before you do, so it has to be something flat.
+          b.advance(r.int(24, 60)); b.spring(r.chance(0.5) ? side : -side);
+          b.cx = level;
           b.pogo(side, stop);
           if (two) { b.advance(second); b.pogo(-side, stop); }
           b.gap(0.35); b.advance(14);

@@ -12,13 +12,14 @@
 
   return {
     name: 'wraith',
+    rooms: ['MOONLIT CHAMBER'],
     sizes: { wraith: { w: 22, h: 28 } },
     hazards: { wraith: { draw(view, h, x) { view.creature(view.art.wraith, h, x); } } },
     sprites: () => ({ wraith: outlined(spriteFrom(doubled(SHAPE)), PAL.v2) }),
     patterns: {
       wraith: {
-        feel: 'reading', rooms: ['CHAMBER OF WINDOWS', 'OPEN COLONNADE'],
-        min: 0.4, weight: () => 0.9,
+        feel: 'reading',
+        min: 0.05, weight: () => 0.9,
         build(b) {
           const n = b.rng.int(1, 1 + Math.round(b.d * 1.6));
           for (let i = 0; i < n; i++) {

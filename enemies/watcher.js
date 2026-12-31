@@ -23,15 +23,16 @@
 
   return {
     name: 'watcher',
+    rooms: ['MOONLIT CHAMBER'],
     sizes: { watcher: { w: 34, h: 34 } },
     hazards: { watcher: { draw } },
     sprites: () => ({ watcher: sprite() }),
     patterns: {
       watcher: {
-        feel: 'reading', rooms: ['CHAMBER OF WINDOWS'],
-        min: 0.45, weight: () => 0.7,
+        feel: 'reading',
+        min: 0.16, weight: () => 0.7,
         build(b) {
-          b.widen();
+          b.widen(156);
           b.gap(b.beat * 0.7); b.advance(20); b.enemy('watcher', 0); b.advance(20);
           b.gap(b.beat * 0.5); b.spikes(b.side(), b.rng.int(3, 5));
         },

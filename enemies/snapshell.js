@@ -72,6 +72,7 @@
 
   return {
     name: 'snapshell',
+    rooms: ['TIMBER PASSAGE'],
     sizes: { shell: { w: 28, h: 20 } },
     hazards: { shell: { draw, tick, weight: 2 } },
     sprites: () => ({
@@ -99,7 +100,7 @@
     patterns: {
       // They run away from you. Then they run out of room.
       shells: {
-        feel: 'reading', rooms: ['TIMBER PASSAGE', 'FLOWER GALLERY'],
+        feel: 'reading',
         min: 0.05, weight: () => 1.4,
         build(b) {
           let side = b.side();

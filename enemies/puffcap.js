@@ -31,6 +31,7 @@
 
   return {
     name: 'puffcap',
+    rooms: ['SUNSET GALLERY', 'GLASSHOUSE'],
     sizes: { puffcap: { w: 26, h: 20 } },
     hazards: { puffcap: { draw, tick, weight: 2 } },
     build: {
@@ -49,10 +50,10 @@
     patterns: {
       // Something soft to land on. Alone, before trouble, or strung out over a drop.
       puffcaps: {
-        feel: 'doing', rooms: ['SUNSET GALLERY', 'FLOWER GALLERY'],
+        feel: 'doing',
         min: 0.02, weight: () => 2.4,
         build(b) {
-          b.widen(); b.gap(b.beat * 0.5);
+          b.widen(156); b.gap(b.beat * 0.5);
           const r = b.rng;
           let side = b.side();
           if (b.d > 0.05 && r.chance(0.45)) {

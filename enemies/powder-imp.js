@@ -87,6 +87,7 @@
 
   return {
     name: 'powder-imp',
+    rooms: ['GOLDEN COURT'],
     hazards: { bomb: { draw, tick, weight: 1.5 } },
     build: {
       bomb(side) {
@@ -99,10 +100,10 @@
     patterns: {
       // Get out of the way before they go off.
       bombs: {
-        feel: 'reading', rooms: ['FLOWER GALLERY', 'GOLDEN COURT'],
-        min: 0.09, weight: () => 1.3,
+        feel: 'reading',
+        min: 0.04, weight: () => 1.3,
         build(b) {
-          b.widen(); b.gap(b.beat * 0.5);
+          b.open(); b.gap(b.beat * 0.5);
           const n = b.rng.int(1, 2 + Math.round(b.d * 2));
           let side = b.side();
           for (let i = 0; i < n; i++) {

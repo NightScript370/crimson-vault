@@ -16,7 +16,7 @@
    * `reach` is the length of the beam: 1 takes in the player.
    */
   const haunt = {
-    min: 0.3, every: [80, 130],                   // seconds of running between visits
+    min: 0.2, every: [55, 90],                   // seconds of running between visits
     begin: (game, gate) => ({ state: 'come', gate, time: 0, stay: 0, count: 0, reach: 0, side: game.player.g, near: 0 }),
 
     /** The player wants to switch. True if it does not let them. */
@@ -106,6 +106,7 @@
 
   return {
     name: 'undertow',
+    rooms: ['MOONLIT CHAMBER'],
     haunt,
     sounds: {
       grip(T, N) { T(140, 45, 0.45, 'sawtooth', 0.06); N(400, 90, 0.4, 0.16, 'lowpass'); },
