@@ -94,7 +94,7 @@
           const skid = b.v * b.beat * 1.9;
           b.hound(side, skid, from);
           b.advance(skid * 0.5);
-          b.spikesAt(-side, Math.round(b.cx), side > 0 ? b.ceilY : b.floorY, b.rng.int(2, 3));
+          if (!b.intro) b.spikesAt(-side, Math.round(b.cx), side > 0 ? b.ceilY : b.floorY, b.rng.int(2, 3));
           b.advance(skid * 0.5 + 22);
         },
       },

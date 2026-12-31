@@ -103,10 +103,10 @@
         min: 0.05, weight: () => 1.4,
         build(b) {
           b.widen(156);
-          const r = b.rng, side = b.side(), start = b.cx + 14, step = b.v * b.beat, n = b.d > 0.2 && r.chance(0.6) ? 2 : 1, aheads = [];
+          const r = b.rng, side = b.side(), start = b.cx + 14, step = b.v * b.beat, n = !b.intro && b.d > 0.2 && r.chance(0.6) ? 2 : 1, aheads = [];
           b.gap(0.2);
           for (let i = 0; i < n; i++) {
-            if (i || b.d > 0.12 && r.chance(0.7)) {
+            if (i || !b.intro && b.d > 0.12 && r.chance(0.7)) {
               const w = r.int(2, 4);
               b.advance(step * r.range(0.75, 0.95));
               b.spikesAt(-side, Math.round(b.cx - w * CONFIG.SPIKE_W / 2), side > 0 ? b.ceilY : b.floorY, w);

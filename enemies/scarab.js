@@ -24,7 +24,7 @@
           const side = b.side(), amp = b.rng.range(14, 28);
           const roam = phase => ({ axis: 'x', amp, period: b.v * 1.8, phase });
           b.advance(amp + 18); b.enemy('scarab', side, roam(b.rng.range(0, 6.28))); b.advance(amp + 18);
-          if (b.d > 0.3) { b.gap(b.beat); b.advance(amp + 8); b.enemy('scarab', -side, roam(b.rng.range(0, 6.28))); b.advance(amp + 18); }
+          if (!b.intro && b.d > 0.3) { b.gap(b.beat); b.advance(amp + 8); b.enemy('scarab', -side, roam(b.rng.range(0, 6.28))); b.advance(amp + 18); }
         },
       },
     },

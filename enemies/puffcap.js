@@ -56,6 +56,7 @@
           b.widen(156); b.gap(b.beat * 0.5);
           const r = b.rng;
           let side = b.side();
+          if (b.intro) { b.advance(18); b.puffcap(side); b.gap(0.4); return; }
           if (b.d > 0.05 && r.chance(0.45)) {
             const n = r.int(3, 4 + Math.round(b.d * 2)), hop = b.v * 0.5, start = b.cx + 20, y = side > 0 ? b.floorY - 26 : b.ceilY + 26;
             b.advance(24);

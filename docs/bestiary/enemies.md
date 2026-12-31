@@ -2,11 +2,42 @@
 
 [Bestiary](../../BESTIARY.md) · [Enemies](enemies.md) · [Traps](traps.md) · [Bosses](bosses.md) · [Rivals](rivals.md)
 
-These appear while you are running, and touching one costs a life. Five can be beaten: land on a [Puffcap](#puffcap), [Spike](#spike), shut [Flytrap](#flytrap) or worn-out [Hound](#hound), or break free of the [Undertow](#undertow) three times.
+These appear while you are running, and touching one costs a life. Six can be beaten. Land on a [Puffcap](#puffcap), a perched [Sunskipper](#sunskipper) after its dive, [Spike](#spike), shut [Flytrap](#flytrap) or worn-out [Hound](#hound), or break free of the [Undertow](#undertow) three times.
 
 **Chains:** bounce on several enemies within 2.5 seconds of each other and it counts as a chain. The third in a row earns a daisy, and so does every one after it. With no rivals left to duel, it brings the next boss closer instead.
 
+**Daring:** skim past a wall, trap or enemy, bounce on something, or grab a daisy close to danger, and it counts as a risk. A daisy over empty ground still pays, but isn't a risk. Take another within 5 seconds and it pays double, then triple, up to 5 times as much. Every sixth risk in a row also earns a daisy. Play safe for 5 seconds and the streak is lost. Fights pause it.
+
 Each enemy keeps to its own [rooms](../../BESTIARY.md#rooms), which come in a new order every run. "From" is how far you must have run before it can turn up there. It is rare at first and becomes more common over the next few hundred metres.
+
+In a regular run, each new species gets a solo introduction. Once you've seen both enemies, watch for these combinations.
+
+| Room | What to watch for |
+|---|---|
+| Sunset Gallery | A Puffcap offers a bounce just beyond the Pogo. |
+| Timber Passage | A Snapshell waits on the opposite walkway after a Hound skids to a stop. |
+| Moonlit Chamber | Pass the Watcher and check where the Wraith is drifting. |
+| Glasshouse | A Puffcap leads to a Flytrap and spring pad. A Spike can also throw at you before an open Flytrap on the other side. |
+| Open Colonnade | A Gargoyle guards one face of a bridge. Look for the falling Stoneface beyond it. |
+| Golden Court | A Powder Imp waits past a Mimic. Leave the platform before it bites. |
+
+## Sunskipper
+
+<img src="images/sunskipper.png" alt="A Sunskipper diving along a dotted path" width="300">
+
+Sunset Gallery, from about 115 m. The bird spreads its wings and shows its diagonal flight path. Keep clear of the landing spot or land on its pink back after the dive to bounce and extend your chain.
+
+## Pendulum
+
+<img src="images/pendulum.png" alt="A clockwork weight on a chain with its arc marked" width="300">
+
+Timber Passage, from about 380 m. The dots trace the swing of the weight. Pass through the chain while the weight swings away. A near miss earns the usual close-shave bonus.
+
+## Tollkeeper
+
+<img src="images/tollkeeper.png" alt="A merchant and two orbiting seals guarding a gold-bordered daisy" width="300">
+
+Golden Court, from about 500 m. Stay on the opposite walkway to pass safely. For a reward, switch behind the orbiting seals and grab the gold-bordered daisy. It counts as two daisies and earns 20 m. Both the merchant and the seals hurt.
 
 ## Puffcap
 
@@ -171,7 +202,7 @@ Each enemy keeps to its own [rooms](../../BESTIARY.md#rooms), which come in a ne
 
 - **Room:** Glasshouse
 - **From:** 210 m
-- **What it does:** Opens most of the way across the corridor and snaps shut again, to a steady beat. It trembles just before it changes, and has always settled by the time you reach it.
+- **What it does:** Opens most of the way across the corridor and snaps shut again, to a steady beat. A red exclamation mark points to the walkway where the jaws will be open when you arrive. It can appear before the plant comes into view.
 - **What to do:** Be on the other side: the way past there is always clear, open or shut. If it is shut you can land on it instead to bounce (+5 m, and it counts towards a chain).
 
 ## Hoard Serpent

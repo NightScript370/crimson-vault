@@ -57,6 +57,10 @@ const CONFIG = {
   SHAVE_REACH: 8,               // passing an obstacle closer than this is a close shave
   SHAVE_CHARGE: 0.015, SHAVE_BONUS: 5,
   BLOSSOM_CHARGE: 0.03, BLOSSOM_BONUS: 10,
+  // Risks taken in a row (close shaves, bounces, daisies near danger) are a streak, and each is worth more than the last.
+  // Play safe for too long and it is lost.
+  DARE_TIME: 5, DARE_MOST: 5, DARE_DAISY: 6,      // seconds to take the next one; the most a risk is multiplied by; every so many earn a daisy
+  DARE_REACH: 0.5,              // a daisy with something dangerous within this many seconds of it is a risk
   CHAIN_TIME: 2.5, CHAIN_FROM: 3,       // enemies bounced on within this many seconds of each other are a chain. From this one on, each is worth a daisy
   BOSS_BONUS: 250,              // for beating a boss with a full party, or nobody in reserve
 
@@ -71,8 +75,10 @@ const CONFIG = {
   HAZARD_PAD: 2,                         // hazards are this much fatter for the validator
   GAP_HAUNTED: 0.75, DEPTH_HAUNTED: 0.18,   // the same, and the most difficult the terrain gets, while something is interfering with the switch
   DECISION_TICKS: 5, MAX_STATES: 420, BOSS_STATES: 240, MAX_ATTEMPTS: 6, CHOICES: 4,
-  ENEMY_SHARE: 0.45,            // how often an enemy is picked over plain terrain, however many live in the room
+  ENEMY_SHARE: 0.45,            // base chance before pacing and unlocks
   NOVELTY: 0.9,                 // how much repeating itself counts against a section, next to one switch too many or too few
+  WAIT_EASY: 4, WAIT_HARD: 3,  // seconds either side should stay safe for someone who never switches
+  WAIT_COST: 0.8,               // how much each second beyond that counts against a section
   TERRAIN_WORK: 1500, PLAN_WORK: 1500,   // validation done per tick, small enough never to hold up a frame
 
   REFLECT_WINDOW: 0.15,
@@ -151,6 +157,8 @@ const Difficulty = {
   beat(d) { return lerp(0.86, 0.56, d); },      // seconds between forced switches
   /** Gravity switches a second the terrain should force on you, on average. */
   demand(d) { return lerp(0.16, 0.85, d); },
+  /** The longest anyone should get by without switching. */
+  wait(d) { return lerp(CONFIG.WAIT_EASY, CONFIG.WAIT_HARD, d); },
   lead(d) { return lerp(0.80, 0.42, d); },      // clear run-in at the start of a section
   settle(d) { return lerp(0.34, 0.24, d); },    // see TrajectoryValidator.exportStates
   hardStreak(d) { return Math.round(lerp(2, 5, d)); },
@@ -168,6 +176,7 @@ function makeBody() { return { y: 0, vy: 0, g: 1, since: 9, surface: 0, refl: 0,
 function copyBody(a, b) {
   a.y = b.y; a.vy = b.vy; a.g = b.g; a.since = b.since; a.surface = b.surface; a.refl = b.refl; a.aim = b.aim; a.aim2 = b.aim2;
 }
+function bodyLike(b) { const a = makeBody(); copyBody(a, b); return a; }
 
 const ARENA_MID = (CONFIG.ARENA_FLOOR + CONFIG.ARENA_CEIL) / 2;
 
@@ -388,14 +397,20 @@ class Enemy extends Hazard {
 }
 Enemy.TYPES = {};             // width and height of each, from the files in enemies/
 
-/** How movers that belong to an enemy get about, by kind. Filled in by ENEMIES. */
-const MOVER_PATHS = {};
+/** Motion shared by the validator and renderer. Enemies supply additional paths. */
+const MOVER_PATHS = {
+  bloom(m, px) {
+    const t = clamp((px - m.x) / m.w + 0.55, 0, 1);
+    return m.y0 - m.amp * t * t * (3 - 2 * t);
+  },
+};
 
 /**
  * Anything solid. `side`: 1 floor or -1 ceiling (walls), 2 mid-corridor, 0 the walkways themselves.
  * Every one is made here, with the same fields, because the validator reads them millions of times.
  * Those with a `kind` do something. Like the hazards, it goes by the runner's x and nothing else.
  *   lift     drifts up and down, carrying whoever is on (or under) it
+ *   bloom    a Glasshouse platform that rises once as its stem grows
  *   crumble  cracked stone: it gives way `hold` px after the runner reaches it
  *   spring   a lily pad that throws you back up without a switch
  * Enemies that are part of the terrain add kinds of their own: see `movers` in ENEMIES.
@@ -574,11 +589,12 @@ class ArenaEnv extends Env {
 
 /* ====================================================== 5. TRAJECTORYVALIDATOR */
 
-/** Three ghosts of one plan: each switch pressed early, on time, and late. */
+/** Early, on time and late. Travel also tests early/late and late/early on successive switches. */
 class Plan {
-  constructor() { this.b = [makeBody(), makeBody(), makeBody()]; this.wait = [-1, -1, -1]; this.mask = 0; this.turns = 0; this.path = null; }
+  constructor() { this.b = Array.from({ length: 5 }, makeBody); this.wait = [-1, -1, -1, -1, -1]; this.alternate = false; this.mask = 0; this.turns = 0; this.path = null; }
   copy(o) {
-    for (let i = 0; i < 3; i++) { copyBody(this.b[i], o.b[i]); this.wait[i] = o.wait[i]; }
+    this.alternate = o.alternate;
+    for (let i = 0; i < this.b.length; i++) { copyBody(this.b[i], o.b[i]); this.wait[i] = o.wait[i]; }
     this.mask = o.mask; this.turns = o.turns; this.path = o.path;
     return this;
   }
@@ -614,6 +630,7 @@ class TrajectoryValidator {
       `work` is roughly how many plans to move on by one tick, so every instalment takes about as long. */
   start(entries, env, opts) {
     const cur = this.cur, n = Math.min(entries.length, opts.states || CONFIG.MAX_STATES);
+    this.samples = env instanceof TravelEnv ? 5 : 3;
     this.env = env; this.opts = opts; this.gap = opts.gap;
     let full = 0;
     for (let i = 0; i < n; i++) {
@@ -636,6 +653,11 @@ class TrajectoryValidator {
           if (s.wait[2] >= 0 || s.b[1].since < gap) continue;
           const c = cur[n++].copy(s);
           c.wait[0] = 0; c.wait[1] = jitter; c.wait[2] = 2 * jitter; c.turns++;
+          if (this.samples === 5) {
+            c.wait[3] = c.alternate ? 2 * jitter : 0;
+            c.wait[4] = 2 * jitter - c.wait[3];
+            c.alternate = !c.alternate;
+          }
           if (s.path) c.path = { tick, from: 0, prev: s.path };
         }
       }
@@ -643,7 +665,7 @@ class TrajectoryValidator {
       for (let i = 0; i < n; i++) {
         const s = cur[i];
         let alive = true;
-        for (let k = 0; k < 3 && alive; k++) {
+        for (let k = 0; k < this.samples && alive; k++) {
           const b = s.b[k];
           if (s.wait[k] === 0) CollisionSystem.switchGravity(b);
           if (s.wait[k] >= 0) s.wait[k]--;
@@ -661,7 +683,7 @@ class TrajectoryValidator {
     let cover = 0, refl = 0, reflMask = 0, turns = n ? Infinity : 0;   // turns: fewest switches that get you through
     const goal = env.goal === undefined ? -1 : env.goal;     // counters that actually wound a boss
     for (let i = 0; i < n; i++) {
-      const p = cur[i], r = p.b[0].refl & p.b[1].refl & p.b[2].refl & goal;
+      const p = cur[i], r = p.b[0].refl & p.b[1].refl & p.b[2].refl & goal & (this.samples === 5 ? p.b[3].refl & p.b[4].refl : -1);
       cover |= p.mask; turns = Math.min(turns, p.turns);
       if (r) { refl |= r; reflMask |= p.mask; }
     }
@@ -1113,23 +1135,24 @@ const PATTERNS = {
   // that whoever rides on top and whoever hangs underneath both have somewhere to go.
   skyway: { min: 0.2, weight: d => 1.3 + 0.5 * d, build(b) {
     b.widen(171); b.gap(b.beat * 0.3);
-    const r = b.rng, n = r.int(3, 5 + Math.round(b.d * 3)), h = 14, lo = b.ceilY + CONFIG.LANE, hi = b.floorY - CONFIG.LANE - h;
-    let y = r.int(lo + 14, hi - 14);
-    const lead = b.v * b.beat * 0.9, start = b.cx + lead;
+    const r = b.rng, n = r.int(3, b.d > 0.55 ? 5 : 4), h = 14;
+    const lead = b.v * 0.68, start = b.cx + lead;
+    const step = r.int(24, 34), direction = b.side();
+    let moving = false, middle;
     for (let i = 0; i < n; i++) {
-      const w = (i ? 0 : lead) + b.v * (b.beat * r.range(0.75, 1.15));
-      const p = i ? b.plank(b.cx, y, w) : b.beam(b.cx, y, w, h);
-      if (i && !p.kind && b.d > 0.15 && r.chance(0.3)) b.spikesOn(p, b.side(), 0.55, 0.9);
+      const rest = i === Math.floor(n / 2);
+      const w = (i ? 0 : lead) + b.v * (rest ? 1.05 : r.range(0.6, 0.76));
+      const y = b.mid - h / 2 + direction * (i % 2 ? step / 2 : -step / 2);
+      // A solid midpoint and no spikes on the bridge. Never chain two movers.
+      const p = !i || rest || moving ? b.beam(b.cx, y, w, h) : b.plank(b.cx, y, w);
+      if (rest) middle = p;
+      moving = !!p.kind;
       b.advance(w);
-      if (i < n - 1) b.gap(r.range(0.05, 0.2));
-      const step = r.int(44, 62), up = y - step >= lo, down = y + step <= hi;
-      y = up && (!down || r.chance(0.5)) ? y - step : down ? y + step : (y > (lo + hi) / 2 ? lo : hi);
+      if (i < n - 1) b.gap(r.range(0.17, 0.23));
     }
-    // Take both walkways away from under and over it.
-    const end = b.cx - b.v * 0.3;
-    b.cx = Math.round(start); b.closeFloor(); b.closeCeil(); b.fHole = b.uHole = true;
-    b.cx = Math.round(end); b.closeFloor(); b.closeCeil(); b.fHole = b.uHole = false;
-    b.cx = Math.round(end + b.v * 0.3);
+    // Restore both walkways around the landing so a missed transfer can be recovered.
+    b.hollow(start, middle.x - b.v * 0.2, true, true);
+    b.hollow(middle.x + middle.w + b.v * 0.2, b.cx - b.v * 0.38, true, true);
     b.gap(b.beat * 0.5);
   } },
 
@@ -1217,10 +1240,76 @@ const PATTERNS = {
     for (let i = 0; i < n; i++) {
       const thick = r.chance(0.3), h = thick ? r.int(26, 50) : r.int(12, 18), w = thick ? r.int(28, 60) : b.v * r.range(0.3, 0.9);
       const p = b.beam(b.cx, b.beamY(h), w, h);
-      if (!thick && r.chance(0.45)) { if (r.chance(0.6)) b.spikesOn(p, b.side(), 0.45, 1); else if (w > 90 && b.guardOn && livesIn('gargoyle', b.room)) b.guardOn(p, b.side(), 0.7); }
+      if (!thick && r.chance(0.45)) { if (r.chance(0.6)) b.spikesOn(p, b.side(), 0.45, 1); else if (w > 90 && b.guardOn && b.seen?.gargoyle && livesIn('gargoyle', b.room)) b.guardOn(p, b.side(), 0.7); }
       if (r.chance(0.55)) { const side = b.side(); b.spikesAt(side, Math.round(p.x + w * r.range(0.1, 0.6)), side > 0 ? b.floorY : b.ceilY, r.int(2, 4)); }
       b.advance(w); b.gap(b.beat * r.range(0.25, 0.6));
     }
+  } },
+
+  // Each room also has a gentle version of its signature obstacle for the opening.
+  terraces: { room: 0, min: 0, weight: () => 3.2, build(b) {
+    b.open();
+    const side = b.side();
+    for (let i = 1; i <= 2; i++) {
+      b.gap(b.beat * 0.95);
+      if (side > 0) b.setFloor(b.floorY - CONFIG.STEP);
+      else b.setCeil(b.ceilY + CONFIG.STEP);
+      if (i === 1) { b.beam(b.cx, b.mid - 7, b.v * 0.56, 14); b.gap(0.6); }
+    }
+    if (b.d > 0.24) { b.gap(b.beat); b.spikes(-side, 3); }
+  } },
+  mill: { room: 1, min: 0, weight: () => 1.5, build(b) {
+    b.widen(141);
+    const side = b.side(), w = b.v * b.rng.range(0.65, 0.9);
+    b.lift(b.cx, b.mid - 7, w, 18);
+    b.advance(w); b.gap(0.26);
+    b.wall(side, 26, b.H * 0.32);
+    if (b.d > 0.25) { b.gap(b.beat); b.sweep(-side, 24, 1.6, 0); }
+  } },
+  eclipse: { room: 2, min: 0, weight: () => 1.7, build(b) {
+    b.open();
+    const side = b.side();
+    for (const lane of [side, -side]) {
+      const w = b.v * b.rng.range(0.4, 0.65);
+      b.beam(b.cx, b.mid - 7 + lane * 30, w, 14);
+      b.advance(w); b.gap(b.beat * 0.6);
+      if (b.d > 0.18 || lane === side) b.wall(lane, 16, b.H * 0.34);
+      b.gap(b.beat * 0.6);
+    }
+  } },
+  trellis: { room: 3, min: 0, weight: () => 1.7, build(b) {
+    b.widen(156);
+    const side = b.side();
+    for (let i = 0; i < 2; i++) {
+      b.spring(side); b.gap(0.08); b.spikes(side, 2 + Math.round(b.d * 2));
+      b.gap(0.58);
+    }
+    if (b.d > 0.2) {
+      // The stem grows once, then stays at full height. Both faces remain usable.
+      const y = b.mid + 15;
+      b.mover('bloom', b.cx, y, b.v * 0.65, 14, { amp: 44, root: b.floorY });
+      b.perch(b.cx + b.v * 0.45, y - 62);
+      b.gap(0.3); b.spikes(-side, 3); b.gap(0.35);
+    }
+  } },
+  viaduct: { room: 4, min: 0, weight: () => 1.65, build(b) {
+    b.widen(156);
+    const side = b.side(), start = b.cx, w = b.v * b.rng.range(0.8, 1.1);
+    b.beam(start, b.mid - 7, w, 14); b.advance(w);
+    if (b.d > 0.14) {
+      b.gap(0.12); b.crumble(b.cx, b.mid - 7 - side * 16, b.v * 0.58); b.gap(0.58);
+    }
+    b.hollow(start + b.v * 0.35, b.cx - b.v * 0.16, side > 0, side < 0);
+    b.gap(0.35);
+  } },
+  treasury: { room: 5, min: 0, weight: () => 1.5, build(b) {
+    b.widen(171);
+    const side = b.side(), p = b.beam(b.cx, b.mid - 8, b.v * 1.15, 16);
+    b.gap(0.35);
+    b.sweep(side, 18, 1.8, b.rng.range(0, 6.28));
+    if (b.d > 0.16) b.spikesOn(p, side, 0.68, 0.95);
+    b.cx = p.x + p.w;
+    b.gap(0.35);
   } },
 
   gauntlet: { min: 0.5, weight: d => 1.6 * d, build(b) {
@@ -1228,17 +1317,67 @@ const PATTERNS = {
     const n = b.rng.int(3, 3 + Math.round(b.d * 2));
     for (let i = 0; i < n; i++) {
       if (i) b.gap(b.beat * b.rng.range(0.85, 1.05));
-      placeObstacle(b, side, ['wall', 'spikes', 'pit', ...Object.keys(OBSTACLES).filter(name => livesIn(name, b.room))]);
+      placeObstacle(b, side, ['wall', 'spikes', 'pit', ...Object.keys(OBSTACLES).filter(name => b.seen?.[name] && livesIn(name, b.room))]);
       side = b.turn(side, 0.85);
     }
   } },
 };
-const PATTERN_NAMES = Object.keys(PATTERNS);                 // ENEMIES adds to all of these: PATTERNS, FEEL and HOMES
+// A pair shares one lead-in and one validation pass. Keep the opposite lane clear at a flytrap.
+const PAIRS = {
+  relay: { foes: ['pogo', 'puffcap'], min: 0.23, build(b) {
+    PATTERNS.pogos.build(b, true);
+    b.gap(0.3); b.puffcap(b.side()); b.gap(0.45);
+  } },
+  chase: { foes: ['hound', 'snapshell'], min: 0.55, build(b) {
+    b.open();
+    const side = b.side(), from = b.cx + 20, skid = b.v * b.beat * 1.9;
+    b.gap(1.15); b.hound(side, skid, from);
+    b.advance(skid + 24); b.gap(b.beat + 0.27); b.shell(-side, false);
+  } },
+  vigil: { foes: ['watcher', 'wraith'], min: 0.28, build(b) {
+    b.open(); b.gap(b.beat); b.enemy('watcher', 0);
+    b.gap(b.beat * 1.35);
+    const period = b.v * 2.5;
+    // Sometimes drift across the favoured walkway just as the runner arrives.
+    const phase = b.rng.chance(0.65) ? b.side() * Math.PI / 2 - 2 * Math.PI * b.cx / period : b.rng.range(0, 6.28);
+    b.enemy('wraith', 0, { axis: 'y', amp: b.H / 2 - 18, period, phase });
+    b.advance(18);
+  } },
+  nursery: { foes: ['flytrap', 'puffcap'], min: 0.24, weight: () => 1.2, build(b) {
+    const side = b.side();
+    b.open(); b.gap(0.3); b.puffcap(side);
+    b.gap(b.beat * 1.3 + 0.16); b.flytrap(-side, b.rng.chance(0.5));
+    b.gap(0.26); b.spring(side); b.gap(0.45);
+  } },
+  seedVolley: { foes: ['spike', 'flytrap'], min: 0.32, build(b) {
+    b.open();
+    const side = b.side(), start = b.cx;
+    b.gap(b.beat + 0.45);
+    b.spike(side, [Math.round(b.v * 0.44)], start);
+    b.gap(b.beat * 1.35 + 0.22); b.flytrap(-side, false); b.gap(0.3);
+  } },
+  sentries: { foes: ['stoneface', 'gargoyle'], min: 0.26, build(b) {
+    b.open();
+    const side = b.side(), p = b.beam(b.cx, b.mid - 7, b.v * 1.15, 14);
+    b.guardOn(p, side, 0.68);
+    b.perch(p.x + p.w * 0.68, side > 0 ? p.y + 32 : p.y - 18);
+    b.advance(p.w); b.gap(b.beat); b.slam(-side, b.v * 0.32);
+  } },
+  decoy: { foes: ['mimic', 'powder-imp'], min: 0.28, build(b) {
+    b.open();
+    const side = b.side();
+    b.mimic(b.cx, b.mid - 7, b.v * 0.68);
+    b.gap(0.85); b.bomb(side);
+  } },
+};
+for (const [name, pair] of Object.entries(PAIRS)) PATTERNS[name] = { weight: () => 2.6, ...pair };
+const PATTERN_NAMES = Object.keys(PATTERNS);
 /** What a pattern feels like to play. Neighbours should not feel the same. */
 const FEEL = {};
 for (const [feel, names] of Object.entries({
   timing: 'floorWall ceilWall spikeField alternate pits gauntlet open', reading: 'saws sweepers',
-  riding: 'island causeway steps skyway blocks ruins fork', doing: 'lifts crumbling springs', squeeze: 'narrow elevate window',
+  riding: 'island causeway steps skyway blocks ruins fork terraces viaduct', doing: 'lifts crumbling springs trellis mill', squeeze: 'narrow elevate window eclipse treasury',
+  paired: Object.keys(PAIRS).join(' '),
 })) for (const n of names.split(' ')) FEEL[n] = feel;
 
 /**
@@ -1254,6 +1393,10 @@ const ROOMS = [
   { name: 'OPEN COLONNADE', shapes: [[194, 38], [209, 38]], favours: ['pits', 'causeway', 'skyway', 'crumbling'] },
   { name: 'GOLDEN COURT', shapes: [[224, 38], [209, 53]], favours: ['sweepers', 'gauntlet', 'ruins', 'fork', 'crumbling', 'lifts'] },
 ];
+for (const [name, p] of Object.entries(PATTERNS)) if (p.room != null) ROOMS[p.room].favours.push(name);
+/** Patterns that can often be sat out, on one side at least. See LevelGenerator.sting. */
+const CALM = new Set(['corridor', 'springs', 'lifts', 'island', 'sweepers', 'saws', 'crumbling', 'trellis', 'viaduct', 'treasury', 'causeway', 'watcher', 'mimics', 'wraith']);
+const DOOR_OFFSET = 24;
 const ROOM_LENGTH = 6600;                       // px of running. Fights don't count
 const SHAPE_LENGTH = 2200;                      // px before a room goes on to its next shape
 const shapeAt = (room, x) => { const S = ROOMS[room].shapes, [floor, ceil] = S[Math.floor(Math.max(0, x) / SHAPE_LENGTH) % S.length]; return { floor, ceil }; };
@@ -1292,25 +1435,83 @@ class LevelGenerator {
     this.fresh();
     this.prev = null; this.last = ''; this.streak = 0; this.arena = false;
     this.recent = [];                          // the last few sections, newest first: { name, mix }
+    this.seen = {};                           // last section number for each species, restored on rewind
     this.unguided = 0;                         // sections since the last lantern moth
     this.toyAt = x;                            // where the last thing to jump to ended
     this.owed = 0;                             // switches the terrain is behind (or ahead of) Difficulty.demand
     this.entries = [Plan.at(this.floorY - HH, 1, 1)];
+    this.idlers = [];                          // see wait()
   }
 
   builder() {
     const d = this.depth(this.x);
-    return new SectionBuilder(this.x, this.floorY, this.ceilY, Difficulty.speed(this.x), d, this.rng, this.habit * CONFIG.LEAN, this.world.roomAt(this.x));
+    return new SectionBuilder(this.x, this.floorY, this.ceilY, Difficulty.speed(this.x), d, this.rng, this.lean(d), this.world.roomAt(this.x));
+  }
+  /** Which side trouble should prefer: the one that has been safe for too long, or else the one the player keeps to. */
+  lean(d) {
+    const usual = this.habit * CONFIG.LEAN;
+    if (this.haunted) return usual;
+    const [floor, ceil] = [1, -1].map(g => Math.max(0, ...this.idlers.filter(o => o.b.g === g).map(o => o.t)));
+    // A section takes a second or two to bite, so start early.
+    return Math.max(floor, ceil) < Difficulty.wait(d) * 0.4 || Math.abs(floor - ceil) < 0.3 ? usual : floor > ceil ? 0.45 : -0.45;
+  }
+
+  /** Finish a calm section with one plain obstacle on the side that has been safe for too long. */
+  sting(b, d, more = 0) {
+    const lean = this.lean(d);
+    if (this.haunted || Math.abs(lean) < 0.45) return;
+    const side = Math.sign(lean);
+    b.gap(b.beat * 0.8 + more);
+    if (this.rng.chance(0.5)) b.spikes(side, this.rng.int(2, 4)); else b.wall(side, 16, b.H * 0.3);
+    b.gap(0.2);
+  }
+
+  /**
+   * Send runners who never switch through `seg`: those still going from the sections before it, and
+   * some who have only just arrived. Returns the ones who come out, and `over`: how many seconds past
+   * Difficulty.wait each side stayed safe, added up.
+   */
+  wait(seg) {
+    const all = this.idlers.map(o => ({ b: bodyLike(o.b), t: o.t }));
+    const known = new Set(all.map(o => o.b.g + ':' + Math.round(o.b.y / 4)));
+    for (const p of this.entries) {
+      const b = p.b[1], key = b.g + ':' + Math.round(b.y / 4);
+      if (!b.surface || known.has(key) || all.length >= 10) continue;
+      known.add(key); all.push({ b: bodyLike(b), t: 0 });
+    }
+    const env = this.env.begin(this.prev, seg, seg.x, seg.x + seg.w, this.speedAt), longest = [0, 0];
+    const most = Difficulty.wait(this.depth(seg.x));
+    let live = all;
+    while (live.length && env.advance()) {
+      live = live.filter(o => {
+        const side = o.b.g > 0 ? 0 : 1;
+        o.t += DT;
+        longest[side] = Math.max(longest[side], o.t);
+        if (CollisionSystem.step(o.b, env, 0)) return false;
+        if (o.b.sprung) { o.t = Math.min(o.t, most * 0.4); o.b.sprung = false; }     // being thrown about is not waiting
+        return true;
+      });
+    }
+    // Of those who end up in the same place, only the one who has waited longest matters.
+    const out = new Map();
+    for (const o of live) { const key = o.b.g + ':' + Math.round(o.b.y / 4), p = out.get(key); if (!p || p.t < o.t) out.set(key, o); }
+    return { idlers: [...out.values()], over: Math.max(0, longest[0] - most) + Math.max(0, longest[1] - most) };
   }
 
   /** How difficult to make the terrain at `x`. */
   depth(x) { return this.haunted ? Math.min(CONFIG.DEPTH_HAUNTED, Difficulty.at(x)) : Difficulty.at(x); }
 
   /** Forget any sections being weighed up. */
-  fresh() { this.guide = false; this.job = this.best = null; this.fair = this.tries = 0; }
+  fresh() { this.tried = []; this.guide = false; this.job = this.best = null; this.fair = this.tries = 0; }
 
   push(seg) {
     this.fresh();
+    // Only committed sections count. Share snapshots until the next encounter.
+    if (seg.foes?.length) {
+      this.seen = { ...this.seen };
+      for (const foe of seg.foes) this.seen[foe] = this.stats.sections + 1;
+    }
+    seg.seen = this.seen;
     seg.theme = this.world.roomAt(seg.x);
     seg.entry = !!this.prev && this.prev.theme !== seg.theme;
     this.toyAt = Math.max(this.toyAt, ...this.toys(seg).map(t => t[1]));
@@ -1333,8 +1534,7 @@ class LevelGenerator {
   /** A lantern moth to lead the way: routes through `seg` that have just been proven, one for each side to start from. */
   lantern(seg) {
     if (seg.w < this.speedAt(seg.x) * 1.5) return null;
-    // The validator's players are always early or always late. Whoever follows a guide may be early
-    // once and late the next time, so a route is only shown if it forgives that too.
+    // Recheck the guide from the central entry, including independently jittered presses.
     const J = this.validator.opts.jitter, r = this.rng;
     const slips = [k => k % 2 * 2 * J, k => (k + 1) % 2 * 2 * J, ...Array.from({ length: 6 }, () => () => r.int(0, 2 * J))];
     const ways = [1, -1].map(g => {
@@ -1370,6 +1570,7 @@ class LevelGenerator {
     this.owed = this.owedAfter(seg, turns);
     const least = out.reduce((m, p) => Math.min(m, p.turns), Infinity);
     for (const p of out) p.turns -= least;      // the next section counts from here
+    seg.idlers = this.idlers = seg.pattern === 'approach' ? [] : this.wait(seg).idlers;
     this.entries = seg.out = out;
     this.push(seg);
   }
@@ -1383,7 +1584,7 @@ class LevelGenerator {
     const per = 300 / seg.w, H = seg.hazards, M = seg.movers, some = (list, f) => list.filter(f).length;
     return [seg.walls.length, seg.spikes.length, some(seg.floorPieces, p => p.hole) + some(seg.ceilPieces, p => p.hole), seg.beams.length,
       1.5 * some(H, h => h.kind === 'saw'), 1.5 * some(H, h => Enemy.TYPES[h.kind]),
-      1.5 * some(M, m => m.kind === 'lift'), 1.5 * some(M, m => m.kind === 'crumble'), 2 * some(M, m => m.kind === 'spring'),
+      1.5 * some(M, m => m.kind === 'lift' || m.kind === 'bloom'), 1.5 * some(M, m => m.kind === 'crumble'), 2 * some(M, m => m.kind === 'spring'),
       ...DISTINCT.map(k => k.weight * some(k.mover ? M : H, o => o.kind === k.kind))].map(n => Math.min(2, n * per));
   }
   /** 0 for something quite new, 1 for more of what has just been. */
@@ -1407,17 +1608,33 @@ class LevelGenerator {
     if (trying && trying.patterns) return this.rng.pick(Object.keys(trying.patterns));
     const room = this.world.roomAt(this.x), fav = ROOMS[room].favours;
     let land = 0, foes = 0, awake = 0;
-    const w = this.w || (this.w = new Array(PATTERN_NAMES.length));
+    const w = this.w || (this.w = new Array(PATTERN_NAMES.length)), lean = this.lean(d);
     for (let i = 0; i < PATTERN_NAMES.length; i++) {
       const name = PATTERN_NAMES[i], p = PATTERNS[name];
+      if ((p.room != null && p.room !== room) || p.foes?.some(f => !livesIn(f, room) || (!this.seen[f] && (this.haunted || p.foes.length > 1)))) {
+        w[i] = 0; continue;
+      }
       const fade = p.min === 0 ? 1 : clamp((d - p.min) / 0.08, 0, 1);
-      w[i] = name === this.last || !livesIn(name, room) ? 0 : Math.max(0, p.weight(d)) * fade * (fav.includes(name) ? 1.9 : 1);
-      if (name === 'floorWall' || name === 'ceilWall') w[i] *= 1 + (name === 'floorWall' ? 2 : -2) * this.habit * CONFIG.LEAN;
+      // Rooms with more favoured patterns need less weight per pattern.
+      const bias = fav.includes(name) ? (fav.length >= 7 ? 4 : 6) : 1;
+      w[i] = name === this.last || !livesIn(name, room) ? 0 : Math.max(0, p.weight(d)) * fade * bias;
+      if (p.foes) {
+        // Give new and long-absent enemies priority. Leave space after a pair.
+        const age = Math.min(...p.foes.map(f => this.stats.sections - (this.seen[f] ?? -8)));
+        w[i] *= age === 0 ? 0.18 : 1 + Math.min(8, age) * 0.36;
+        if (p.foes.length > 1 && (this.haunted || this.prev?.foes?.length)) w[i] = 0;
+      }
+      if (name === 'floorWall' || name === 'ceilWall') w[i] *= 1 + (name === 'floorWall' ? 2 : -2) * lean;
+      if (this.tried.includes(name)) w[i] *= 0.3;            // compare different things
       this.recent.forEach((o, k) => { if (o.name === name) w[i] *= [0, 0.25, 0.5][k]; else if (!k && FEEL[o.name] === FEEL[name]) w[i] *= 0.4; });
-      if (name in HOMES) { foes += w[i]; if (w[i]) awake = Math.max(awake, fade); } else land += w[i];
+      if (p.foes) { foes += w[i]; if (w[i]) awake = Math.max(awake, fade); } else land += w[i];
     }
-    const share = CONFIG.ENEMY_SHARE * awake, k = foes ? share / (1 - share) * land / foes : 0;
-    for (let i = 0; i < w.length; i++) if (PATTERN_NAMES[i] in HOMES) w[i] *= k;
+    // Encourage a follow-up, then a traversal break. Raise the odds after a dry stretch.
+    const recent = this.recent.map(o => PATTERNS[o.name].foes?.length || 0);
+    const pace = recent[0] > 1 || (recent[0] && recent[1]) ? 0.22 :
+      recent[0] ? 1.1 : recent.length >= 2 && !recent[1] ? 1.58 : 0.95;
+    const share = CONFIG.ENEMY_SHARE * awake * pace, k = foes ? share / (1 - share) * land / foes : 0;
+    for (let i = 0; i < w.length; i++) if (PATTERNS[PATTERN_NAMES[i]].foes) w[i] *= k;
     let r = this.rng.next() * (land + foes * k);
     for (let i = 0; i < w.length; i++) if ((r -= w[i]) < 0) return PATTERN_NAMES[i];
     return 'corridor';
@@ -1436,6 +1653,10 @@ class LevelGenerator {
 
   emitSection() {
     const d = this.depth(this.x);
+    if (this.prev?.restAfter) {
+      this.emitCorridor(0.92);
+      return;
+    }
     if (this.x < this.opening || this.streak >= Difficulty.hardStreak(d)) {
       this.emitCorridor(this.x < this.opening ? 1 : lerp(0.7, 0.35, d), this.x >= this.opening);
       return;
@@ -1443,18 +1664,25 @@ class LevelGenerator {
     // Of a few fair sections, lay the one that best keeps to the difficulty of this distance,
     // is least like the ones before it, and leaves no screen without something to jump to.
     // One is tried per call, so that no single frame does all the work.
+    if (!this.tries) this.tried = [];
     if (!this.tries) this.guide = !this.haunted && d > 0.015 && this.unguided >= 4 && this.rng.chance(0.4);
     const name = this.choosePattern(d), b = this.builder();
-    b.gap(Difficulty.lead(d));
+    this.tried.push(name);
+    b.seen = this.seen;
+    b.intro = !trying && !!PATTERNS[name].foes?.some(f => !this.seen[f]);
+    b.gap(b.intro ? 0.9 : Difficulty.lead(d));
     const from = b.cx;
     PATTERNS[name].build(b);
-    b.gap(0.18);
+    if (!b.intro && CALM.has(name)) this.sting(b, d);
+    b.gap(b.intro ? 0.48 : 0.18);
     const bare = !b.seg.beams.length && !b.seg.movers.length, due = bare && b.cx - this.toyAt > CONFIG.SCREEN * 0.6;
-    if (bare && name !== 'window') for (let i = due ? 5 : this.rng.chance(lerp(0.2, 0.7, d)) ? 1 : 0; i > 0 && !b.seg.loose; i--) b.addLoose(from);
-    b.hangBlossoms(due);
+    if (!b.intro && bare && name !== 'window') for (let i = due ? 5 : this.rng.chance(lerp(0.2, 0.7, d)) ? 1 : 0; i > 0 && !b.seg.loose; i--) b.addLoose(from);
+    if (!b.intro && !b.seg.prize) b.hangBlossoms(due || !!PAIRS[name]);
     const seg = b.finish();
     if (!this.stats.byPattern[name]) this.stats.byPattern[name] = [0, 0];
     seg.pattern = name;
+    seg.intro = b.intro;
+    seg.foes = PATTERNS[name].foes || (seg.hazards.some(h => h.kind === 'gargoyle') ? ['gargoyle'] : []);
     this.stats.attempts++;
     this.validate(seg, result => {
       if (result.ok || !seg.loose) return this.weigh(seg, result);
@@ -1466,11 +1694,12 @@ class LevelGenerator {
   }
   weigh(seg, result) {
     const tally = this.stats.byPattern[seg.pattern];
-    if (result.ok) {
+    if (result.ok && (!seg.prize || (result.refl & seg.prize.reflBit))) {
       // A blossom stays only if some comfortable route collects it and lives.
       seg.hazards = seg.hazards.filter(h => !h.pickup || (result.refl & h.reflBit));
       tally[0]++; this.fair++;
-      const off = Math.abs(this.owedAfter(seg, result.turns)) + this.sameness(seg) * CONFIG.NOVELTY + this.dullness(seg);
+      const off = Math.abs(this.owedAfter(seg, result.turns)) + this.sameness(seg) * CONFIG.NOVELTY + (seg.intro ? -0.65 : this.dullness(seg))
+        + (this.haunted ? 0 : Math.min(4, this.wait(seg).over) * CONFIG.WAIT_COST);
       if (this.best && off < this.best.off) { this.validator.recycle(this.best.out); this.best = null; }
       if (!this.best) {
         this.best = { off, seg, turns: result.turns, out: this.reachable(seg) };
@@ -1486,6 +1715,7 @@ class LevelGenerator {
     if (best) {
       this.last = best.seg.pattern;
       this.recent.unshift({ name: this.last, mix: this.mix(best.seg) }); this.recent.length = Math.min(3, this.recent.length);
+      best.seg.restAfter = best.turns >= 3 || ['skyway', 'chase', 'relay'].includes(this.last);
       this.streak++;
       this.unguided = best.seg.moth ? 0 : this.unguided + 1;
       this.accept(best.seg, best.turns, best.out);
@@ -1498,7 +1728,12 @@ class LevelGenerator {
   /** A breather, with something harmless to play with. Plain corridor is the fallback when all else fails. */
   emitCorridor(seconds, toy = false) {
     const b = this.builder();
-    if (toy) { b.gap(0.3); b.toy(); b.hangBlossoms(true); }
+    if (toy) {
+      b.gap(0.3); b.toy(); b.hangBlossoms(true);
+      // Breathers come so often early on that together they would leave nothing to do.
+      const d = this.depth(this.x);
+      if (d < 0.3) this.sting(b, d, 0.5);
+    }
     b.gap(seconds);
     const seg = b.finish();
     seg.pattern = 'recovery';
@@ -1542,6 +1777,8 @@ class LevelGenerator {
     this.prev = seg; this.x = seg.x + seg.w;
     this.floorY = seg.floorY; this.ceilY = seg.ceilY;
     this.entries = seg.out;
+    this.idlers = seg.idlers || [];
+    this.seen = seg.seen;
     this.last = ''; this.streak = 0; this.toyAt = this.x;
   }
 }
@@ -1588,6 +1825,15 @@ class World {
       O.push(...bag);
     }
     return O[k];
+  }
+
+  /** The visible room changes at the arch, even when a section spans a nominal boundary. */
+  visibleRoom(x) {
+    for (let i = this.segments.length - 1; i >= 0; i--) {
+      const s = this.segments[i];
+      if (s.x + DOOR_OFFSET <= x) return s.theme;
+    }
+    return this.segments[0]?.theme ?? this.roomAt(x);
   }
 
   /** Drop terrain that is still off screen, so a change of plan arrives promptly. */
@@ -2155,7 +2401,11 @@ class EncounterManager {
   }
   /** Let in one of the enemies that keep pace with the runner, if it is time for any. Not when a fight is nearly due. */
   haunt(game) {
-    const d = Difficulty.at(game.player.x), room = game.world.roomAt(game.player.x + CONFIG.IN_VIEW), fits = HAUNTS.filter(e => trying ? e === trying : d >= e.haunt.min && !e.trial && livesIn(e.name, room));
+    // Check the room where the rewritten corridor will start, not a nominal boundary mid-section.
+    const d = Difficulty.at(game.player.x), w = game.world;
+    const last = w.segments.findLast(s => s.x <= game.player.x + CONFIG.IN_VIEW);
+    const room = w.roomAt(last.x + last.w);
+    const fits = HAUNTS.filter(e => trying ? e === trying : d >= e.haunt.min && !e.trial && livesIn(e.name, room));
     if (!fits.length || this.charge > 0.75 || this.flowers >= CONFIG.FLOWERS) { this.hauntIn = 1; return; }
     const e = fits[Math.floor(Math.random() * fits.length)];
     game.haunt = Object.assign(e.haunt.begin(game, game.world.haunt(game.player.x)), { type: e.haunt });
@@ -2490,9 +2740,9 @@ const ROOM_LOOKS = [
   { mix: 0.8, ramp: ['#040c08', '#2c5c3c', '#b0d890'], pal: {
     rail: '#7a9a48', railHi: '#c8e090', railLo: '#34481c', plank: '#2e5430', plankLo: '#1e3c22', seam: '#6aa05a', c1: '#24482c', c2: '#366c40', c3: '#4e9058', b2: '#18301e',
     wood: '#2e4420', wood2: '#1c2c14', moss: '#6a9a4a', moss2: '#3c6030', water: '#5a8878', waterLo: '#467064', sky: ['#3a6a5a', '#5a9070', '#8ab880', '#c0dc98'] } },
-  { mix: 0.82, ramp: ['#0c1216', '#4c7484', '#b4d0cc'], pal: {
-    rail: '#a8a090', railHi: '#f0ece0', railLo: '#545048', plank: '#6a6864', plankLo: '#4c4a48', seam: '#98948c', c1: '#545250', c2: '#76726e', c3: '#98948c', b2: '#383634',
-    wood: '#4c4a48', wood2: '#302e2e', moss: '#5c7a5c', moss2: '#3c5440', water: '#6a90a0', waterLo: '#547684', sky: ['#3c6478', '#5c8898', '#88acb0', '#c0d0c4'] } },
+  { mix: 0.9, ramp: ['#071417', '#235052', '#8cbc9c'], pal: {
+    rail: '#5cae8c', railHi: '#b8f0c4', railLo: '#235448', plank: '#7a3a28', plankLo: '#54261c', seam: '#b8683c', c1: '#5a2a20', c2: '#7e4030', c3: '#a45c40', b2: '#381812',
+    wood: '#5a3428', wood2: '#38201c', moss: '#4c9c70', moss2: '#2c6450', water: '#3c8088', waterLo: '#2c6870', sky: ['#1c3c54', '#28586a', '#467c7c', '#8ca08c'] } },
   { mix: 0.85, ramp: ['#0a0608', '#3a2a1a', '#7c6238'], pal: {
     rail: '#c89838', railHi: '#ffe898', railLo: '#6a4814', plank: '#5e2a72', plankLo: '#421a52', seam: '#a06cb0', c1: '#3c1a48', c2: '#5c2c6c', c3: '#80489a', b2: '#281030',
     wood: '#3c2440', wood2: '#241428', moss: '#8a6a30', moss2: '#5a4420', water: '#6a5a78', waterLo: '#524460', sky: ['#4a2458', '#7c3c6c', '#b86060', '#e8a050'] } },
@@ -2607,6 +2857,7 @@ class UIManager {
     const pct = game.phase === 'run' || game.encounters.rival ? Math.floor(game.encounters.charge * 50) * 2 : 100;
     if (pct !== this.wasPct) { this.wasPct = pct; this.el('meter-fill').style.width = pct + '%'; }
     this.flowers(game);
+    this.dares(game);
     this.party(game.party);
     this.el('meter').hidden = game.phase !== 'run' && game.phase !== 'approach';
     this.text('hud-tier', 'TIER ' + ROMAN[game.tier]);
@@ -2619,6 +2870,14 @@ class UIManager {
     }
     const lit = game.phase === 'boss' && game.player.reflecting;
     if (lit !== this.wasLit) { this.wasLit = lit; this.el('reflect-lamp').classList.toggle('lit', lit); }
+  }
+  /** The streak of risks, and how long there is left to add to it. */
+  dares(game) {
+    const on = game.dares > 1;
+    this.el('dare-row').hidden = !on;
+    if (!on) return;
+    this.text('dare-label', 'DARING X' + game.daring);
+    this.el('dare-fill').style.width = Math.max(0, game.dareLeft) / CONFIG.DARE_TIME * 100 + '%';
   }
   /** The flower meter, for as long as there is anyone left to duel. */
   flowers(game) {
@@ -2952,7 +3211,7 @@ const SegmentPainter = {
     }
     for (const b of seg.beams) this.chains(c, seg, b);
     this.slabs(c, seg, 1); this.slabs(c, seg, -1);
-    for (const b of seg.beams) this.beam(c, b);
+    for (const b of seg.beams) this.beam(c, b, seg.theme);
     for (const w of seg.walls) this.wall(c, w);
     for (const s of seg.saws) if (s.amp) this.rail(c, s);
     for (const s of seg.spikes) this.spikes(c, s);
@@ -2973,7 +3232,7 @@ const SegmentPainter = {
   },
   /** The way into another room, standing behind the runner. */
   arch(c, seg) {
-    const x = seg.x + 24, f = this.levelAt(seg.floorPieces, x), u = this.levelAt(seg.ceilPieces, x);
+    const x = seg.x + DOOR_OFFSET, f = this.levelAt(seg.floorPieces, x), u = this.levelAt(seg.ceilPieces, x);
     if (f === null || u === null) return;
     R(c, x - 17, u, 34, f - u, PAL.k); R(c, x - 15, u, 30, f - u, PAL.wood2); R(c, x - 15, u, 4, f - u, PAL.wood); R(c, x + 11, u, 4, f - u, PAL.wood);
     for (let y = u + 14; y < f - 8; y += 22) { R(c, x - 11, y, 22, 1, PAL.wood); this.stud(c, x, y + 11); }
@@ -3088,13 +3347,37 @@ const SegmentPainter = {
     }
   },
   /** Mid-corridor terrain: railed top and bottom because both are walkable, bright on the fatal end. */
-  beam(c, b) {
+  beam(c, b, room) {
     const { x, y, w, h } = b, thick = h > 22;
     R(c, x - 1, y - 1, w + 2, h + 2, PAL.k);
     R(c, x, y, w, h, thick ? PAL.c1 : PAL.plank);
     if (thick) {
       for (let r = 0, yy = y + 5; yy < y + h - 5; r++, yy += 8) { R(c, x, yy + 7, w, 1, PAL.b2); for (let i = r % 2 ? 6 : 13; i < w; i += 14) R(c, x + i, yy, 1, 7, PAL.b2); R(c, x, yy, w, 1, PAL.c2); }
-    } else for (let i = Math.ceil(x / 10) * 10; i < x + w; i += 10) R(c, i, y, 1, h, PAL.seam);
+    } else {
+      // Confine decoration to the inset between the two landing rails.
+      const cy = y + (h >> 1), span = [18, 24, 26, 16, 20, 22][room] || 16;
+      for (let a = x + 8; a + span <= x + w - 4; a += span) {
+        if (room === 0) { // fanlights
+          for (let i = -5; i <= 5; i++) R(c, a + 6 + i, cy - 2 + Math.floor(i*i/10), 1, 2, PAL.seam);
+        } else if (room === 1) { // timber braces and bolts
+          for (let i = 0; i < 5; i++) for (const dir of [-1, 1]) R(c, a + 10 + dir * i * 2, cy + i - 2, 3, 1, PAL.seam);
+          R(c, a, cy - 1, 2, 2, PAL.railHi);
+        } else if (room === 2) {
+          disc(c, a + 5, cy, 2, PAL.railHi); disc(c, a + 4, cy - 1, 2, PAL.plank);
+          R(c, a + 16, cy, 2, 1, PAL.seam);
+        } else if (room === 3) {
+          R(c, a, cy, span, 1, PAL.seam);
+          for (const d of [-1, 1]) R(c, a + 6 + d * 3, cy + d * 2 - (d > 0 ? 1 : 0), 4, 2, PAL.moss);
+        } else if (room === 4) {
+          // riveted plate, with a shoot growing through it
+          R(c, a, y + 4, 1, h - 8, PAL.b2); R(c, a + 3, cy - 1, 2, 2, PAL.seam); R(c, a + 16, cy - 1, 2, 2, PAL.seam);
+          R(c, a + 8, cy, 5, 1, PAL.rail); R(c, a + 7, cy - 1, 2, 1, PAL.rail); R(c, a + 12, cy + 1, 2, 1, PAL.rail);
+        } else {
+          for (let i = -2; i <= 2; i++) R(c, a + Math.abs(i), cy + i, 9 - 2 * Math.abs(i), 1, PAL.rail);
+          R(c, a + 3, cy - 1, 3, 3, PAL.plankLo);
+        }
+      }
+    }
     for (const yy of [y, y + h - 4]) { R(c, x, yy, w, 4, PAL.rail); R(c, x, yy, w, 1, PAL.railHi); R(c, x, yy + 3, w, 1, PAL.railLo); }
     R(c, x, y, 4, h, PAL.p1); R(c, x, y, 1, h, PAL.p2); R(c, x + w - 3, y, 3, h, PAL.railLo);
     for (const cx of [x, x + w - 7]) for (const yy of [y, y + h - 4]) { R(c, cx, yy, 7, 4, PAL.g3); R(c, cx, yy, 7, 1, PAL.g4); }
@@ -3149,14 +3432,36 @@ class Backdrop {
       R(c, x + px, y + py, Math.min(len, w - px), 1 + i % 2, S[clamp(Math.floor(b * 4) + (i % 2 ? 1 : -1), 0, 3)]);
     }
   }
-  /** Seen only through the open colonnades: evening sky, far pillars, garden hedges. */
+  /** A giant fern, still curled up at the tip. `k`: 1 curls to the right, -1 to the left. */
+  curl(c, x, base, h, r, k, col, hi, thick = 4) {
+    const lean = i => Math.round(Math.sin(i / h * 2.2) * h * 0.07 * -k), X = x + lean(h), Y = base - h, turns = 13;
+    for (let i = 0; i < h; i++) { const w = thick + Math.round((1 - i / h) * 2), a = x + lean(i); R(c, a - (w >> 1), base - i, w, 1, col); R(c, a - (w >> 1), base - i, 1, 1, hi); }
+    for (let a = 0; a < turns; a += 0.5 / r) {
+      const t = a / turns, d = r * (1 - t * 0.92), w = Math.max(2, Math.round(thick * (1 - t * 0.6)));
+      const px = Math.round(X + k * r - k * d * Math.cos(a)), py = Math.round(Y - d * Math.sin(a));
+      R(c, px - (w >> 1), py - (w >> 1), w, w, col);
+      if (Math.sin(a) > 0.3) R(c, px - (w >> 1), py - (w >> 1), 1, 1, hi);
+    }
+  }
+  /** Seen only through the open colonnade: a wide evening, cranes, and ferns as tall as they are. */
   paintFar(room) {
-    const [cv, c] = this.tile(this.farW);
-    this.sunset(c, 0, 0, this.farW, 210, room + 3);
-    R(c, 0, 0, this.farW, 270, 'rgb(24 4 14 / .12)');
-    for (let x = 0; x < this.farW; x += 8) { const h = 20 + Math.round(8 * Math.sin(x / 256 * Math.PI * 6) + 5 * Math.sin(x / 256 * Math.PI * 14)); R(c, x, 200 - h, 8, h + 70, '#241420'); }
-    for (const x of [30, 158]) { R(c, x, 0, 14, 270, '#2c1018'); R(c, x + 2, 0, 3, 270, '#3c1820'); R(c, x - 3, 66, 20, 4, '#3c1820'); }
-    this.recolour(cv, room);
+    const [cv, c] = this.tile(this.farW), W = this.farW;
+    inRoom(room, () => this.sunset(c, 0, 0, W, 210, room + 3));
+    disc(c, 196, 92, 17, '#4a7c80'); disc(c, 196, 92, 15, '#6c9890'); disc(c, 191, 88, 4, '#5c8a88');     // a ringed moon
+    for (let i = -27; i <= 27; i++) if (Math.abs(i) > 13) R(c, 196 + i, 92 - Math.round(i * 0.3), 1, 2, '#7ca49a');
+    // Two cranes, left where they stood.
+    const iron = '#33424c', dim = '#2a3640';
+    for (const [x, top, arm] of [[52, 88, 62], [222, 108, -44]]) {
+      R(c, x, top, 2, 120, iron); R(c, x + 7, top, 2, 120, iron);
+      for (let y = top; y < 206; y += 7) for (let i = 0; i < 7; i++) R(c, x + 1 + i, y + i, 1, 1, dim);
+      const from = Math.min(x - Math.sign(arm) * 16, x + arm), w = Math.abs(arm) + 16;
+      R(c, from, top - 3, w, 2, iron); R(c, from, top + 3, w, 2, iron);
+      for (let i = 0; i < w; i += 6) R(c, from + i, top - 2, 1, 6, dim);
+      R(c, x + Math.round(arm * 0.8), top + 4, 1, 26, dim); R(c, x + Math.round(arm * 0.8) - 2, top + 30, 5, 4, iron);
+    }
+    for (const [x, h, r, k] of [[18, 62, 15, 1], [98, 78, 20, 1], [150, 46, 12, -1], [186, 38, 10, 1], [250, 70, 16, -1]]) this.curl(c, x, 206, h, r, k, '#24504e', '#3a6c62');
+    for (let i = 0; i < 22; i++) { const x = i * 47 % W, r = 9 + i * 5 % 8; for (const o of [-W, 0, W]) disc(c, x + o, 190 + i * 3 % 8, r, i % 3 ? '#1e4444' : '#26504a'); }
+    R(c, 0, 196, W, 74, '#16302f');
     return cv;
   }
 
@@ -3173,14 +3478,16 @@ class Backdrop {
     c.putImageData(im, 0, 0);
   }
   /** Things only this room has, in their own colours. Muted, like the rest of the wall. */
-  furnish(c, room, W) {
+  furnish(c, room, W, panel) {
     if (room === 1) {                       // stores: crates and barrels
       const crate = (x, y, n) => { R(c, x, y, n, n, '#2a180a'); R(c, x + 1, y + 1, n - 2, n - 2, '#6a4420'); for (let i = 7; i < n - 2; i += 7) R(c, x + i, y + 1, 1, n - 2, '#3a220e'); R(c, x + 1, y + 1, n - 2, 3, '#8a5c2c'); R(c, x + 1, y + n - 4, n - 2, 3, '#8a5c2c'); };
       const barrel = (x, y) => { R(c, x, y + 2, 22, 26, '#2a180a'); R(c, x + 1, y, 20, 30, '#2a180a'); R(c, x + 2, y + 1, 18, 28, '#74481e'); R(c, x + 6, y + 1, 2, 28, '#8e5e2c'); for (const o of [5, 21]) R(c, x + 1, y + o, 20, 3, '#54504a'); };
       crate(40, 157, 28); crate(72, 163, 22); crate(48, 133, 24); barrel(150, 155); barrel(176, 155); crate(252, 157, 28); crate(262, 131, 26); barrel(294, 155);
     } else if (room === 2) {                // one moon, and stars
       const pane = [[128, 62], [22, 62], [234, 62]];
-      disc(c, 158, 92, 15, '#7c90c8'); disc(c, 158, 92, 13, '#c4d2f4'); disc(c, 153, 88, 3, '#a4b4e0'); disc(c, 163, 97, 2, '#a4b4e0');
+      if (!panel) {
+        disc(c, 158, 92, 15, '#7c90c8'); disc(c, 158, 92, 13, '#c4d2f4'); disc(c, 153, 88, 3, '#a4b4e0'); disc(c, 163, 97, 2, '#a4b4e0');
+      }
       for (const [x, y] of pane) for (let i = 0; i < 9; i++) { const X = x + 4 + (i * 23 + x) % 50, Y = y + 4 + (i * 31 + x) % 74; if (Math.hypot(X - 158, Y - 92) > 20) R(c, X, Y, 1 + i % 2, 1 + i % 2, '#a8bcf0'); }
       for (const [x, y] of pane) { for (let i = 12; i < 58; i += 13) R(c, x + i, y, 2, 104, '#080c1c'); for (let j = 14; j < 104; j += 15) R(c, x, y + j, 58, 2, '#080c1c'); }
       for (const [x] of pane) for (let i = 0; i < 6; i++) { c.globalAlpha = 0.1; R(c, x - 6 - i * 3, 170 + i * 16, 58, 16, '#a8c0f0'); c.globalAlpha = 1; }      // moonlight on the wall
@@ -3195,13 +3502,39 @@ class Backdrop {
         for (const [dx, dy] of [[1, -0.5], [-1, -0.5], [1, 0.15], [-1, 0.15], [0.4, -1], [-0.4, -1]]) for (let i = 0; i < 28; i++) { const px = X + dx * i, py = Y + dy * i + i * i * 0.022; R(c, Math.round(px), Math.round(py), 3, 3 + (i % 3), i % 4 ? '#3c7040' : '#5a9450'); }
       }
       for (const [x, col] of [[62, '#a85a78'], [146, '#b8a04c'], [226, '#a85a78'], [304, '#b8a04c']]) { R(c, x, 40, 1, 40, '#3c5c34'); R(c, x - 6, 78, 13, 6, '#5c4028'); for (let i = 0; i < 5; i++) { R(c, x - 8 + i * 4, 82 + (i * 5) % 9, 2, 6, '#4c7c3c'); R(c, x - 8 + i * 4, 88 + (i * 5) % 9, 3, 3, col); } }
-    } else if (room === 4) {                // pale fluted columns
-      for (const x of [10, 90, 170, 250]) {
-        R(c, x - 3, 64, 26, 206, '#161a1a'); R(c, x - 2, 64, 24, 206, '#7c8480');
-        for (let i = 3; i < 22; i += 5) { R(c, x - 2 + i, 76, 2, 200, '#565e5c'); R(c, x + i, 76, 1, 200, '#98a29c'); }
-        R(c, x - 7, 64, 34, 6, '#a4aca4'); R(c, x - 5, 70, 30, 4, '#6a726e'); R(c, x - 5, 174, 30, 5, '#6a726e'); R(c, x - 7, 179, 34, 7, '#a4aca4');
+    } else if (room === 4) {                // ironwork, and the jungle that is taking it back
+      const G = ['#1c4438', '#2a6048', '#3e7e58', '#5a9a68'];
+      for (const [x, h, r, k] of [[58, 60, 15, 1], [144, 84, 19, -1], [212, 50, 13, 1], [302, 72, 16, -1]]) this.curl(c, x, 186, h, r, k, G[1], G[3], 5);
+      [10, 90, 170, 250].forEach((x, i) => {
+        if (i % 2) {                        // a girder tower
+          R(c, x - 1, 64, 22, 206, '#160f10');
+          for (let y = 68; y < 270; y += 20) for (let j = 0; j < 20; j++) { R(c, x + j, y + j, 2, 2, '#33262a'); R(c, x + 18 - j, y + j, 2, 2, '#3c2c2e'); }
+          for (const o of [0, 15]) { R(c, x + o, 64, 5, 206, '#4c3534'); R(c, x + o, 64, 1, 206, '#65493f'); for (let y = 70; y < 270; y += 10) R(c, x + o + 2, y, 1, 2, '#3c1e1a'); }
+        } else {                            // a pipe
+          R(c, x - 1, 64, 22, 206, '#160f10'); R(c, x, 64, 20, 206, '#443034'); R(c, x + 3, 64, 4, 206, '#584040'); R(c, x + 4, 64, 1, 206, '#6c5450'); R(c, x + 14, 64, 6, 206, '#2e2026');
+          for (const y of [88, 142]) { R(c, x - 3, y, 26, 7, '#160f10'); R(c, x - 2, y + 1, 24, 5, '#3a4e4e'); R(c, x - 2, y + 1, 24, 1, '#56706c'); for (let j = 1; j < 24; j += 5) R(c, x - 2 + j, y + 3, 2, 2, '#26383a'); }
+        }
+        for (let y = 72; y < 190; y++) {    // a creeper winding round it
+          const a = y * 0.105 + i * 1.7, X = x + 9 + Math.round(12 * Math.sin(a));
+          if (Math.cos(a) < -0.1) continue;
+          R(c, X, y, 3, 2, G[2]);
+          if (y % 8 === 0) { R(c, X - 4, y - 1, 5, 3, G[3]); R(c, X + 3, y + 1, 5, 3, G[1]); }
+        }
+      });
+      for (let i = 0; i < 26; i++) disc(c, i * 83 % W, 56 + i * 5 % 9, 9 + i * 7 % 10, '#17382f');      // leaves crowding in from above
+      for (let i = 0; i < 90; i++) {
+        const x = i * 59 % W, y = 50 + i * 29 % 28, n = 3 + i % 3;
+        for (let j = 0; j < n; j++) R(c, x + (i % 2 ? j : -j) * 2, y + j, 4, 2, y > 70 ? G[2] : G[i % 5 ? 0 : 1]);
       }
-      for (const [x, y] of [[52, 92], [66, 86], [216, 100], [230, 95]]) for (const k of [-1, 1]) { R(c, x + k * 3 - 1, y - 1, 3, 1, '#2c383c'); R(c, x + k * 5 - 1, y - 2, 2, 1, '#2c383c'); }      // birds, far off
+      [[40, 30], [73, 16], [128, 24], [158, 40], [208, 20], [236, 36], [288, 18]].forEach(([x, h], i) => {      // pods, faintly alight
+        R(c, x, 64, 1, h + 8, G[2]);
+        const col = i % 3 === 1 ? ['#4c3c54', '#64506c'] : ['#2c5c5c', '#407874'];
+        disc(c, x, 73 + h, 3, '#143230'); disc(c, x, 73 + h, 2, col[0]); R(c, x - 1, 74 + h, 3, 5, col[0]); R(c, x, 72 + h, 1, 6, col[1]); R(c, x - 3, 68 + h, 7, 2, G[3]);
+      });
+      for (const [x, k] of [[44, 0], [120, 1], [198, 1], [278, 0]]) {      // broad leaves and shut flowers at the foot
+        for (let j = -4; j <= 4; j++) for (let i = 0; i < 17 - Math.abs(j); i++) R(c, Math.round(x + j * i * 0.36), Math.round(186 - i * (1.1 - Math.abs(j) * 0.16)), 2, 2, G[Math.abs(j) % 3 + (i > 11 ? 1 : 0)]);
+        R(c, x, 160, 2, 26, G[2]); disc(c, x + 1, 158, 4, k ? '#604560' : '#6a5a44'); R(c, x, 152, 2, 4, k ? '#785878' : '#84714e');
+      }
     } else if (room === 5) {                // banners, and a hoard along the wall. Darker than real gold, and never purple: that is what you run on
       for (const x of [62, 142, 222, 302]) {
         R(c, x - 14, 40, 28, 74, '#12080a'); R(c, x - 12, 40, 24, 70, '#3c181c'); R(c, x - 12, 40, 3, 70, '#5c4420'); R(c, x + 9, 40, 3, 70, '#5c4420');
@@ -3277,6 +3610,18 @@ class Backdrop {
   }
 
   paintMid(room) {
+    const [cv, c] = this.tile(this.midW * 3);
+    for (let panel = 0; panel < 3; panel++) {
+      c.save();
+      c.translate(this.midW * (panel === 2 ? 3 : panel), 0);
+      if (panel === 2) c.scale(-1, 1);
+      c.drawImage(this.bay(room, panel), 0, 0);
+      c.restore();
+    }
+    return cv;
+  }
+
+  bay(room, panel) {
     const [cv, c] = this.tile(this.midW), W = this.midW;
     if (room === 0) {                       // sunset gallery
       this.shelves(c, 0, W);
@@ -3300,8 +3645,6 @@ class Backdrop {
       this.planter(c, 6, 36, 0); this.planter(c, 72, 34, 1); this.planter(c, 168, 32, 2); this.planter(c, 232, 34, 0); this.vine(c, 288, 180, 40);
     } else if (room === 4) {                // open colonnade: evening shows through
       R(c, 0, 0, W, 62, '#1c0407'); R(c, 0, 62, W, 2, '#6e2c16'); R(c, 0, 64, W, 3, '#170305');
-      for (const x of [10, 90, 170, 250]) this.pillar(c, x);
-      this.wisteria(c, 36, 48); this.wisteria(c, 196, 48); this.reeds(c, 134, 186, 74); this.reeds(c, 144, 186, 52); this.reeds(c, 292, 186, 64); this.planter(c, 38, 44, 0); this.planter(c, 200, 40, 1);
     } else {                                // golden court
       this.boards(c, 0, W);
       this.window(c, 34, 74, 45, 76, 9); this.window(c, 194, 74, 45, 76, 11); this.doorway(c, 118);
@@ -3309,10 +3652,50 @@ class Backdrop {
       this.lantern(c, 292, 90); for (const x of [44, 204]) this.planter(c, x - 6, 40, 2);
       for (let x = 0; x < W; x += 20) { R(c, x + 3, 60, 14, 1, '#8a6220'); R(c, x + 9, 61, 2, 4, '#6b4713'); R(c, x + 8, 65, 4, 2, '#a87c34'); }
     }
+    if (panel === 2) {
+      if (room !== 4) this.doorway(c, 112);
+      if (room !== 4) for (const x of [50, 246]) this.wisteria(c, x, 36);
+    }
     this.dado(c, W);
     this.recolour(cv, room);
-    this.furnish(c, room, W);
+    this.furnish(c, room, W, panel);
+    if (panel === 1) this.landmark(c, room);
     return cv;
+  }
+
+  landmark(c, room) {
+    const [dark, mid, light] = ROOM_LOOKS[room].ramp || ['#210d14', '#763224', '#c8683c'];
+    c.save();
+    c.globalAlpha = 0.72;
+    if (room === 3) { // a flowering tree
+      R(c, 155, 104, 9, 82, '#392b1b');
+      for (const [x,y,r] of [[137,112,22],[182,110,24],[158,90,27],[160,118,20]]) {
+        disc(c, x, y, r, '#20462a');
+        for (let i = 0; i < 9; i++) disc(c, x + i*13%28 - 14, y + i*7%23 - 10, 3, i%2 ? '#98566a' : '#61844a');
+      }
+    } else if (room === 4) { // a great cogwheel, seized up long ago, with ferns through it
+      for (let a = 0; a < 1440; a++) {
+        const t = a * Math.PI / 720, tooth = Math.floor(a / 60) % 2 ? 44 : 38;
+        for (let d = 27; d < tooth; d++) R(c, Math.round(140 + d * Math.cos(t)), Math.round(134 + d * Math.sin(t)), 1, 1, d < 29 || d > tooth - 2 ? '#604440' : '#432f32');
+        if (a % 240 < 28) for (let d = 8; d < 27; d++) R(c, Math.round(140 + d * Math.cos(t)), Math.round(134 + d * Math.sin(t)), 1, 1, '#432f32');
+      }
+      disc(c, 140, 134, 9, '#604440'); disc(c, 140, 134, 5, '#2c1816');
+      this.curl(c, 122, 186, 74, 17, 1, '#2a6048', '#5a9a68', 5); this.curl(c, 166, 186, 44, 11, -1, '#1c4438', '#3e7e58', 4);
+    } else {
+      // A rose window, mill wheel, star chart or royal seal.
+      const spokes = [12, 8, 5, 0, 0, 4][room];
+      disc(c, 160, 118, 43, dark); disc(c, 160, 118, 39, mid); disc(c, 160, 118, 35, dark);
+      for (let i = 0; i < spokes; i++) {
+        const angle = i * Math.PI * 2 / spokes;
+        for (let j = 0; j <= 34; j++) {
+          const x = Math.round(160 + j * Math.sin(angle)), y = Math.round(118 - j * Math.cos(angle));
+          R(c, x - 1, y - 1, 3, 3, mid);
+          if (j === 27) disc(c, x, y, room === 2 ? 2 : 4, room === 1 ? mid : light);
+        }
+      }
+      disc(c, 160, 118, 11, mid); disc(c, 160, 118, 6, dark);
+    }
+    c.restore();
   }
 }
 
@@ -3369,7 +3752,7 @@ class Renderer {
       if (room >= 0 && to > from) { c.save(); c.beginPath(); c.rect(from, 0, to - from, CONFIG.VIEW_H); c.clip(); this.layer(mid[room], 0.45, cam); c.restore(); }
       from = Math.max(from, to);
     };
-    for (const s of world.segments) if (s.theme !== room) { show(Math.min(this.W, this.snap(s.x + 24 - cam))); room = s.theme; }
+    for (const s of world.segments) if (s.theme !== room) { show(Math.min(this.W, this.snap(s.x + DOOR_OFFSET - cam))); room = s.theme; }
     show(this.W);
   }
 
@@ -3394,7 +3777,7 @@ class Renderer {
       if (!s.canvas || s.dirty) { SegmentPainter.paint(s); this.owned.add(s); }
       c.drawImage(s.canvas, s.x - cam, 0);
     }
-    for (const s of segs) for (const m of s.movers) if (m.x < cam + this.W + 8 && m.x + m.w > cam - 8) inRoom(s.theme, () => this.platform(m, cam, px, t));
+    for (const s of segs) for (const m of s.movers) if (m.x < cam + this.W + 8 && m.x + m.w > cam - 8) inRoom(s.theme, () => this.platform(m, cam, px, t, s.theme));
     for (const s of segs) {
       if (s.x > cam + this.W + 60 || s.x + s.w < cam - 60) continue;
       for (const h of s.hazards) if (h.kind !== 'spikes' && !(ENEMY_HAZARDS[h.kind] && !ENEMY_HAZARDS[h.kind].draw) && (!h.taken || h.squashed && t - h.squashed < 0.5)) { h.place(px); this.hazard(h, cam, t); }
@@ -3448,12 +3831,22 @@ class Renderer {
   }
 
   /** Lifts, cracked stone and spring pads: everything in the terrain that will not keep still. */
-  platform(m, cam, px, t) {
+  platform(m, cam, px, t, room) {
     const c = this.ctx, x = m.x - cam, w = m.w;
+    if (m.kind === 'bloom') {
+      const top = this.snap(m.yAt(px)), cx = this.snap(x + w / 2);
+      for (let i = Math.floor(top) + m.h; i < m.root; i++) {
+        const stem = cx + Math.round(Math.sin((m.root - i) / 10) * 4);
+        R(c, stem - 2, i, 5, 1, PAL.wood); R(c, stem, i, 2, 1, PAL.moss2);
+        if ((m.root - i) % 16 === 0) R(c, stem - ((m.root - i) % 32 ? 7 : 0), i, 8, 3, PAL.moss2);
+      }
+      SegmentPainter.beam(c, { x: this.snap(x), y: top, w, h: m.h }, room);
+      return;
+    }
     if (m.kind === 'lift') {
       const y = m.yAt(px), up = m.yAt(px + 4) < y;
       c.save(); c.translate(this.snap(x), this.snap(y));
-      SegmentPainter.beam(c, { x: 0, y: 0, w, h: m.h });
+      SegmentPainter.beam(c, { x: 0, y: 0, w, h: m.h }, room);
       for (const ax of [w >> 1, (w >> 1) - 16, (w >> 1) + 16]) for (let i = 0; i < 3; i++) R(c, ax - i, up ? 5 + i : 8 - i, i * 2 + 1, 1, PAL.g4);     // which way it is going
       c.restore();
       return;
@@ -3500,9 +3893,10 @@ class Renderer {
 
   hazard(h, cam, t) {
     const x = h.cx - cam;
-    if (x < -90 || x > this.W + 60) return;
+    if (x < -90 - h.amp || x > this.W + 60 + h.amp) return;
     const A = this.art;
     if (h.kind === 'blossom') {
+      if (h.value > 1) this.diamond(x, h.cy, 17, PAL.g3);
       this.diamond(x, h.cy, 13 + Math.floor(t * 4) % 2, PAL.g0);
       this.img(A.blossom[Math.floor(t * 5) % 2], x - 10, h.cy - 10 + Math.sin(t * 4 + h.x0) * 1.5);
       return;
@@ -3756,6 +4150,7 @@ function addEnemy(e) {
   if (e.trial) return;                        // its patterns can be built, but are never chosen
   for (const name in e.patterns) {
     const p = e.patterns[name];
+    p.foes = [e.name];
     PATTERN_NAMES.push(name);
     FEEL[name] = p.feel;
   }
@@ -3808,7 +4203,7 @@ function addRival({ name, moves, skins }) {
 /** What the files in enemies/, bosses/ and rivals/ have to work with. */
 const KIT = {
   CONFIG, DT, HW, HH, DEATH, PAL, ARENA_MID, clamp, lerp, CollisionSystem,
-  Hazard, Enemy, SegmentPainter, R, makeCanvas, disc, spriteFrom, doubled, outlined,
+  Hazard, Enemy, Blossom, SegmentPainter, R, makeCanvas, disc, spriteFrom, doubled, outlined,
   shot, mover, homing, slash, cut, ECHO, offering, skinned,
 };
 if (typeof module !== 'undefined' && module.exports) {       // in a browser, index.html has loaded them
@@ -3865,7 +4260,7 @@ class Game {
   begin(world, at = 0) {
     this.world = world;
     this.player = new Player(at, world.levels(at).floor - HH);
-    this.boss = null; this.haunt = null; this.room = -1; this.chain = 0; this.chainEnd = 0; this.phase = 'run'; this.speed = 0; this.cause = 0; this.queued = false; this.acc = 0;
+    this.boss = null; this.haunt = null; this.room = -1; this.chain = 0; this.chainEnd = 0; this.dares = 0; this.dareLeft = 0; this.phase = 'run'; this.speed = 0; this.cause = 0; this.queued = false; this.acc = 0;
     this.rescue = 0; this.rescuing = false; this.hold = 0; this.runPace = this.pace;
     this.stats = { bosses: 0, counters: 0, bonus: 0 };
     this.distance = at / CONFIG.UNITS_PER_M;
@@ -3975,9 +4370,27 @@ class Game {
     if (this.phase === 'run') this.encounters.risk(charge);
     this.popup(`${label}+${metres}`, x, y);
   }
+  /** A risk that came off. Returns what to multiply its reward by. Fights neither add to a streak nor end one. */
+  dare() {
+    if (this.phase !== 'run') return 1;
+    this.dares++;
+    this.dareLeft = CONFIG.DARE_TIME;
+    if (this.dares === 2) this.teach('dare', 'DARING', 'KEEP TAKING RISKS AND EACH IS WORTH MORE');
+    if (this.dares % CONFIG.DARE_DAISY === 0) {
+      this.addFlowers(1);
+      this.popup('+1 DAISY', this.player.x, this.player.y - 43);
+      this.audio.play('bloom');
+    }
+    return this.daring;
+  }
+  get daring() { return clamp(this.dares, 1, CONFIG.DARE_MOST); }
+  tickDares() {
+    if (this.phase === 'run' && !this.rescuing && this.dares && (this.dareLeft -= DT) <= 0) this.dares = 0;
+  }
   onShave(x, y) {
     if (this.rescuing) return;
-    this.reward(CONFIG.SHAVE_BONUS, CONFIG.SHAVE_CHARGE, 'CLOSE ', this.player.x, this.player.y - 30);
+    const k = this.dare();
+    this.reward(CONFIG.SHAVE_BONUS * k, CONFIG.SHAVE_CHARGE, k > 1 ? `CLOSE X${k} ` : 'CLOSE ', this.player.x, this.player.y - 30);
     this.audio.play('shave');
     this.particles.burst((x + this.player.x) / 2, (y + this.player.y) / 2, 8, 110, [PAL.g4, PAL.t3], 0.25, 2, 0);
   }
@@ -3994,7 +4407,7 @@ class Game {
     this.chain = this.clock <= this.chainEnd ? this.chain + 1 : 1;
     this.chainEnd = this.clock + CONFIG.CHAIN_TIME;
     const n = this.chain, paid = n >= CONFIG.CHAIN_FROM;
-    this.reward(CONFIG.SHAVE_BONUS, CONFIG.SHAVE_CHARGE, n > 1 ? `CHAIN ${n} ` : 'BOUNCE ', p.x, y);
+    this.reward(CONFIG.SHAVE_BONUS * this.dare(), CONFIG.SHAVE_CHARGE, n > 1 ? `CHAIN ${n} ` : 'BOUNCE ', p.x, y);
     this.audio.play('squish');
     this.particles.burst(h.cx, h.cy, 14, 120, [PAL.f1, PAL.f2, '#ffffff'], 0.4, 3, 160);
     if (!paid) return;
@@ -4004,10 +4417,19 @@ class Game {
     this.audio.play('bloom');
     this.particles.burst(h.cx, h.cy, 14, 100, ['#ffffff', PAL.g3, PAL.g4], 0.5, 2, 60);
   }
+  /** Whether there is anything to be afraid of around a daisy: a trap, an enemy, a wall or a drop. */
+  perilous(h) {
+    const reach = this.speed * CONFIG.DARE_REACH, from = h.x0 - reach, to = h.x0 + reach;
+    const by = o => o.x < to && o.x + o.w > from;
+    return this.world.segments.some(s => s.x < to && s.x + s.w > from && (
+      s.hazards.some(o => !o.pickup && o.x0 - o.amp < to && o.x0 + o.amp > from) || s.walls.some(by) ||
+      s.floorPieces.some(p => p.hole && by(p)) || s.ceilPieces.some(p => p.hole && by(p))));
+  }
   onBlossom(h) {
     h.taken = true;
-    this.reward(CONFIG.BLOSSOM_BONUS, 0, '', h.cx, h.cy - 10);
-    this.addFlowers(1);
+    const value = h.value || 1, k = this.perilous(h) ? this.dare() : 1;      // one over empty ground is a present, not a risk
+    this.reward(CONFIG.BLOSSOM_BONUS * value * k, 0, value > 1 ? 'TOLL ' : '', h.cx, h.cy - 10);
+    this.addFlowers(value);
     if (this.party.rival) this.teach('daisy', 'DAISY', `${CONFIG.FLOWERS} OF THEM CALL A RIVAL TO A DUEL`);
     this.audio.play('bloom');
     this.particles.burst(h.cx, h.cy, 16, 100, ['#ffffff', PAL.g3, PAL.g4], 0.5, 2, 60);
@@ -4141,6 +4563,7 @@ class Game {
 
   /** Close shaves and blossoms, judged on the same surroundings the physics just used. */
   tickRisks(env) {
+    this.tickDares();
     const p = this.player, reach = CONFIG.SHAVE_REACH;
     for (let i = 0; i < env.nHazards; i++) {
       const h = env.hazards[i];
@@ -4230,7 +4653,7 @@ class Game {
       if (b.duel) ; else if (b.state === 'dead' && Math.random() < 0.12) this.particles.burst(b.x + (Math.random() - 0.5) * 50, b.y + (Math.random() - 0.5) * 70, 10, 120, [PAL.g3, PAL.g4, PAL.c3], 0.5, 4, 100);
       else if (b.state !== 'dead' && Math.random() < 0.15) this.particles.add(b.x + (Math.random() - 0.5) * 34, b.type.hover ? b.y + b.type.h / 2 : b.arena.floorY - 2, -30, -20 * Math.random(), 0.5, 3, b.type.hover ? PAL.f1 : PAL.rail, b.type.hover ? 60 : 0);
     }
-    const room = w.roomAt(p.x);
+    const room = w.visibleRoom(p.x);
     if (this.phase === 'run' && room !== this.room && !this.haunt && !(this.ui.noticeTimer > 0)) { this.room = room; this.ui.notice(ROOMS[room].name, '', 1.5); }
     this.encounters.update(this, dx);
     w.ensure(p.x);

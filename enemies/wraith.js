@@ -21,7 +21,7 @@
         feel: 'reading',
         min: 0.05, weight: () => 0.9,
         build(b) {
-          const n = b.rng.int(1, 1 + Math.round(b.d * 1.6));
+          const n = b.intro ? 1 : b.rng.int(1, 1 + Math.round(b.d * 1.6));
           for (let i = 0; i < n; i++) {
             if (i) b.gap(b.beat);
             b.advance(12);

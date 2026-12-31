@@ -84,15 +84,15 @@
       pogos: {
         feel: 'reading',
         min: 0.08, weight: () => 1.3,
-        build(b) {
+        build(b, paired = false) {
           b.open();
-          const r = b.rng, side = b.side(), from = b.cx, two = b.d > 0.35 && r.chance(0.45), second = b.v * b.beat * 1.7;
+          const r = b.rng, side = b.side(), from = b.cx, two = !b.intro && b.d > (paired ? 0.7 : 0.35) && r.chance(0.45), second = b.v * b.beat * 1.7;
           const level = from + AHEAD, stop = level + (two ? second : 0) + b.v * 0.35;
           // Something to do while he is still ahead, on the side he is not on.
-          if (r.chance(0.85)) { const n = r.int(2, 5); b.spikesAt(-side, Math.round(from + AHEAD * r.range(0.4, 0.55)), side > 0 ? b.ceilY : b.floorY, n); }
+          if (!b.intro && r.chance(0.85)) { const n = r.int(2, 5); b.spikesAt(-side, Math.round(from + AHEAD * r.range(0.4, 0.55)), side > 0 ? b.ceilY : b.floorY, n); }
           b.perch(level - r.int(110, 150), b.mid);
           // And a spring pad to play with first. He hops along here himself before you do, so it has to be something flat.
-          b.advance(r.int(24, 60)); b.spring(r.chance(0.5) ? side : -side);
+          if (!b.intro) { b.advance(r.int(24, 60)); b.spring(r.chance(0.5) ? side : -side); }
           b.cx = level;
           b.pogo(side, stop);
           if (two) { b.advance(second); b.pogo(-side, stop); }

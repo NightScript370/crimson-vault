@@ -5,7 +5,7 @@
   const { HW, PAL, lerp, Enemy } = kit;
 
   const LANE = 48;                                // px left free on the far side of an open one
-  const SETTLED = 0.35;                           // seconds it has been open or shut already, at the least, as the runner gets to it
+  const SETTLED = 0.55;                           // seconds it has been open or shut already, at the least, as the runner gets to it
   /** Its beat, as fractions of it: open until SNAP, shut from SHUT, and opening up again from WAKE. */
   const BEAT = { SNAP: 0.42, SHUT: 0.47, WAKE: 0.86 };
 
@@ -59,6 +59,22 @@
     for (const s of [-1, 1]) for (let i = 0; i < 3; i++) row(s * (15 - i * 5) - 1 + shake, H, 2, 4 - i, TOOTH);
   }
 
+  // Forecast the jaws at contact, even on a screen too narrow to see the plant.
+  // Follow the bud inward until the jaws are tall enough to speak for themselves.
+  function overlay(view, h, t) {
+    const px = view.cam + view.playerX, x = h.x0 - view.cam;
+    if (!h.danger || px < h.warnFrom || px >= h.x0 || (x < view.W - 18 && h.bh >= h.open - 1)) return;
+    const cx = Math.min(view.W - 16, x), cy = h.ground - h.side * 46;
+    const box = (dx, dy, w, height, color) => view.rect(cx + dx, cy + dy, w, height, color);
+    for (let y = -10; y <= 10; y++) {
+      const w = 11 - Math.abs(y);
+      box(-w, y, 2*w+1, 1, PAL.k);
+      if (w > 2) box(2-w, y, 2*w-3, 1, Math.floor(t*6)%2 ? MOUTH : '#e04642');
+    }
+    box(-1,-5,3,7,TOOTH); box(-1,4,3,2,TOOTH);
+    for (let i = 0; i < 3; i++) box(-4+i, (13+i)*h.side, 9-2*i, 1, TOOTH);
+  }
+
   function tick(game, h, sprung) {
     const p = game.player;
     h.place(p.x);
@@ -73,15 +89,18 @@
     name: 'flytrap',
     rooms: ['GLASSHOUSE'],
     sizes: { flytrap: { w: 30, h: 30 } },
-    hazards: { flytrap: { draw, tick, weight: 2 } },
+    hazards: { flytrap: { draw, tick, overlay, weight: 2 } },
     sounds: { flytrap(T, N) { N(2600, 500, 0.07, 0.16, 'bandpass'); T(240, 90, 0.09, 'square', 0.05); } },
     build: {
       /** One that is plainly either shut or open for as long as the runner is passing. */
       flytrap(side, shut) {
         const t = Enemy.TYPES.flytrap, r = this.rng, period = this.v * lerp(2.3, 2.05, this.d), x = this.cx + t.w / 2;
-        const pass = (t.w + HW * 2) / period, since = SETTLED * this.v / period, spare = 0.08 * this.v / period;
+        const pass = (t.w + HW * 2) / period, spare = 0.08 * this.v / period;
+        const since = Math.min(SETTLED * this.v / period, (shut ? BEAT.WAKE - BEAT.SHUT : BEAT.SNAP) - pass - spare);
         const at = shut ? r.range(BEAT.SHUT + since, BEAT.WAKE - pass - spare) : r.range(since, BEAT.SNAP - pass - spare);
         const h = new Flytrap(x, side > 0 ? this.floorY : this.ceilY, side, this.H - LANE, period, 1 + at - ((x - t.w / 2 - HW) / period) % 1);
+        h.danger = !shut;
+        h.warnFrom = x - t.w / 2 - HW - this.v * 1.12;
         if (shut) this.perch(x + this.v * 0.25, h.ground - side * 100);
         this.seg.hazards.push(h);
         this.advance(t.w);
@@ -94,8 +113,8 @@
         min: 0.08, weight: () => 2,
         build(b) {
           b.widen(156); b.gap(b.beat * 0.5);
-          const r = b.rng, n = r.int(1, 2 + Math.round(b.d * 1.6));
-          let side = b.side(), shut = r.chance(0.5);
+          const r = b.rng, n = b.intro ? 1 : r.int(1, 2 + Math.round(b.d * 1.6));
+          let side = b.side(), shut = !b.intro && r.chance(0.5);
           for (let i = 0; i < n; i++) {
             if (i) b.gap(b.beat * r.range(0.9, 1.15));
             b.flytrap(side, shut);

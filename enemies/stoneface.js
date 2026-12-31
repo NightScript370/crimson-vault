@@ -188,8 +188,8 @@
         min: 0.1, weight: () => 2,
         build(b) {
           b.widen(156); b.gap(b.beat * 0.5);
-          const r = b.rng, n = r.int(1, 2 + Math.round(b.d * 2));
-          let side = b.side(), early = r.chance(0.5);
+          const r = b.rng, n = b.intro ? 1 : r.int(1, 2 + Math.round(b.d * 2));
+          let side = b.side(), early = !b.intro && r.chance(0.5);
           for (let i = 0; i < n; i++) {
             if (i) b.gap(b.beat * r.range(0.7, 0.95));
             if (early) {
@@ -210,7 +210,7 @@
         min: 0.35, weight: () => 1.8,
         build(b) {
           b.widen(156); b.gap(b.beat * 0.7);
-          const r = b.rng, n = r.int(1, 2 + Math.round(b.d * 1.5));
+          const r = b.rng, n = b.intro ? 1 : r.int(1, 2 + Math.round(b.d * 1.5));
           let heavy = r.chance(0.7) ? 1 : -1, over = r.chance(0.5);
           for (let i = 0; i < n; i++) {
             if (i) b.gap(b.beat * r.range(0.9, 1.15));

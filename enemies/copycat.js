@@ -73,7 +73,7 @@
         min: 0.3, weight: () => 1.2,
         build(b) {
           b.open(); b.gap(b.beat);
-          const from = b.x + 4, n = b.d > 0.4 && b.rng.chance(0.5) ? 2 : 1;
+          const from = b.x + 4, n = !b.intro && b.d > 0.4 && b.rng.chance(0.5) ? 2 : 1;
           for (let i = 0; i < n; i++) { if (i) b.gap(b.beat * 1.7); b.copycat(from); }
           b.advance(16);
         },

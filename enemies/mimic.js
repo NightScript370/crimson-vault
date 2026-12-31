@@ -68,6 +68,7 @@
         min: 0.1, weight: () => 2,
         build(b) {
           b.widen(156); b.gap(b.beat * 0.4);
+          if (b.intro) { b.mimic(b.cx, b.mid - 7, b.v * 0.75); b.gap(1); return; }
           const r = b.rng, n = r.int(2, 3 + Math.round(b.d * 1.5)), odd = r.int(0, n - 1), start = b.cx + b.v * 0.35;
           let y = b.beamY(14);
           for (let i = 0; i < n; i++) {

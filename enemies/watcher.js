@@ -34,7 +34,7 @@
         build(b) {
           b.widen(156);
           b.gap(b.beat * 0.7); b.advance(20); b.enemy('watcher', 0); b.advance(20);
-          b.gap(b.beat * 0.5); b.spikes(b.side(), b.rng.int(3, 5));
+          b.gap(b.beat * 0.5); if (!b.intro) b.spikes(b.side(), b.rng.int(3, 5));
         },
       },
     },

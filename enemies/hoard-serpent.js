@@ -94,10 +94,11 @@
         feel: 'reading',
         min: 0.2, weight: () => 0.7,
         build(b) {
-          const r = b.rng, coils = r.int(1, 2 + Math.round(b.d * 2));
+          const r = b.rng, coils = b.intro ? 1 : r.int(1, 2 + Math.round(b.d * 2));
           let side = b.side();
           b.widen(171); b.gap(b.beat * 0.2);
-          b.spring(-side); b.gap(b.beat * 0.7);      // something to play with while it comes up
+          if (!b.intro) b.spring(-side);      // something to play with while it comes up
+          b.gap(b.beat * 0.7);
           b.serpent(side, r.int(66, 80), 0);
           for (let i = 0; i <= coils; i++) {
             side = b.turn(side, 0.85);

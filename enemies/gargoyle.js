@@ -30,7 +30,7 @@
         min: 0.04, weight: () => 0.9,
         build(b) {
           let side = b.side();
-          const n = b.rng.int(1, 1 + Math.round(b.d * 3));
+          const n = b.intro ? 1 : b.rng.int(1, 1 + Math.round(b.d * 3));
           for (let i = 0; i < n; i++) {
             if (i) b.gap(b.beat * b.rng.range(0.9, 1.1));
             b.advance(16); b.enemy('gargoyle', side); b.advance(16);

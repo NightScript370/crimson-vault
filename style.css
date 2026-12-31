@@ -130,6 +130,7 @@ canvas { display: block; image-rendering: pixelated; }
 .meter-bar { width: calc(var(--u) * 90); height: calc(var(--u) * 5); background: var(--wine); }
 .meter-bar i { display: block; height: 100%; width: 0; background: var(--gold); box-shadow: inset 0 var(--u) 0 var(--gold-hi); }
 
+.dares .meter-bar i { background: #6fd6c8; box-shadow: inset 0 var(--u) 0 #d2fff6; }
 .flowers .meter-bar i { background: #ff78a8; box-shadow: inset 0 var(--u) 0 #ffd0e0; }
 
 /* ------------------------------------------------------------- boss HUD */

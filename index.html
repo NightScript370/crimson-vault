@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#050204">
   <title>Crimson Vault</title>
-  <link rel="stylesheet" href="style.css?v=9">
+  <link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
   <!-- Every element with data-px is drawn in the game's own bitmap font (see PixelFont in game.js).
@@ -39,6 +39,7 @@
     </section>
 
     <section id="meter" class="meter" hidden>
+      <div id="dare-row" class="meter-row dares" hidden><span id="dare-label" data-px="1" data-ink="gold">DARING X2</span><div class="meter-bar"><i id="dare-fill"></i></div></div>
       <div id="flower-row" class="meter-row flowers"><span data-px="1" data-ink="bone">FLOWER DUEL</span><div class="meter-bar"><i id="flower-fill"></i></div></div>
       <div class="meter-row"><span data-px="1" data-ink="rose">NEXT GUARDIAN</span><div class="meter-bar"><i id="meter-fill"></i></div></div>
     </section>
@@ -130,22 +131,25 @@
   <noscript>Crimson Vault needs JavaScript to run.</noscript>
   <!-- Raise every ?v= number when any of these files change, so that nobody plays with a mix of old and new ones. -->
   <!-- One file for each enemy, boss and rival. They have to come before the game. -->
-  <script src="enemies/copycat.js?v=9"></script>
-  <script src="enemies/flytrap.js?v=9"></script>
-  <script src="enemies/gargoyle.js?v=9"></script>
-  <script src="enemies/hoard-serpent.js?v=9"></script>
-  <script src="enemies/hound.js?v=9"></script>
-  <script src="enemies/mimic.js?v=9"></script>
-  <script src="enemies/pogo.js?v=9"></script>
-  <script src="enemies/powder-imp.js?v=9"></script>
-  <script src="enemies/puffcap.js?v=9"></script>
-  <script src="enemies/scarab.js?v=9"></script>
-  <script src="enemies/snapshell.js?v=9"></script>
-  <script src="enemies/spike.js?v=9"></script>
-  <script src="enemies/stoneface.js?v=9"></script>
+  <script src="enemies/copycat.js?v=10"></script>
+  <script src="enemies/flytrap.js?v=11"></script>
+  <script src="enemies/gargoyle.js?v=10"></script>
+  <script src="enemies/hoard-serpent.js?v=10"></script>
+  <script src="enemies/hound.js?v=10"></script>
+  <script src="enemies/mimic.js?v=10"></script>
+  <script src="enemies/pendulum.js?v=11"></script>
+  <script src="enemies/pogo.js?v=11"></script>
+  <script src="enemies/powder-imp.js?v=10"></script>
+  <script src="enemies/puffcap.js?v=10"></script>
+  <script src="enemies/scarab.js?v=10"></script>
+  <script src="enemies/snapshell.js?v=11"></script>
+  <script src="enemies/spike.js?v=10"></script>
+  <script src="enemies/stoneface.js?v=10"></script>
+  <script src="enemies/sunskipper.js?v=11"></script>
+  <script src="enemies/tollkeeper.js?v=11"></script>
   <script src="enemies/undertow.js?v=9"></script>
-  <script src="enemies/watcher.js?v=9"></script>
-  <script src="enemies/wraith.js?v=9"></script>
+  <script src="enemies/watcher.js?v=10"></script>
+  <script src="enemies/wraith.js?v=10"></script>
   <script src="bosses/castle-sentinel.js?v=9"></script>
   <script src="bosses/crimson-warden.js?v=9"></script>
   <script src="bosses/golden-sovereign.js?v=9"></script>
@@ -160,6 +164,6 @@
   <script src="rivals/ralsei.js?v=9"></script>
   <script src="rivals/noelle.js?v=9"></script>
   <script src="rivals/clover.js?v=9"></script>
-  <script src="game.js?v=9"></script>
+  <script src="game.js?v=16"></script>
 </body>
 </html>

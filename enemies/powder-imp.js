@@ -104,11 +104,11 @@
         min: 0.04, weight: () => 1.3,
         build(b) {
           b.open(); b.gap(b.beat * 0.5);
-          const n = b.rng.int(1, 2 + Math.round(b.d * 2));
+          const n = b.intro ? 1 : b.rng.int(1, 2 + Math.round(b.d * 2));
           let side = b.side();
           for (let i = 0; i < n; i++) {
             if (i) b.gap(b.beat * b.rng.range(0.7, 1));
-            b.bomb(b.d > 0.12 && b.rng.chance(0.2) ? 0 : side);
+            b.bomb(!b.intro && b.d > 0.12 && b.rng.chance(0.2) ? 0 : side);
             side = b.turn(side, 0.8);
           }
         },

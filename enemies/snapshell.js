@@ -87,12 +87,12 @@
     },
     build: {
       /** A snapshell, and the wall it will come back off. */
-      shell(side) {
+      shell(side, spikes = true) {
         const t = Enemy.TYPES.shell, r = this.rng, reach = r.int(150, 220), x = this.cx, y = side > 0 ? this.floorY : this.ceilY;
         this.seg.hazards.push(new Shell(x, y - side * t.h / 2, side, reach, this.v));
         this.perch(x + reach * 0.5, y - side * 24);
         // Sometimes the other walkway is no place to wait for it.
-        if (this.d > 0.15 && r.chance(0.55)) this.spikesAt(-side, x - r.int(30, 60), side > 0 ? this.ceilY : this.floorY, r.int(2, 4));
+        if (spikes && !this.intro && this.d > 0.15 && r.chance(0.55)) this.spikesAt(-side, x - r.int(30, 60), side > 0 ? this.ceilY : this.floorY, r.int(2, 4));
         this.advance(reach + t.w / 2);
         this.wall(side, r.range(18, 30), this.wallHeight(0.26, 0.42));
       },
@@ -104,7 +104,7 @@
         min: 0.05, weight: () => 1.4,
         build(b) {
           let side = b.side();
-          const n = b.d > 0.25 && b.rng.chance(0.5) ? 2 : 1;
+          const n = !b.intro && b.d > 0.25 && b.rng.chance(0.5) ? 2 : 1;
           for (let i = 0; i < n; i++) { b.gap(b.beat * (i ? 0.9 : 0.4)); b.shell(side); side = -side; }
         },
       },
