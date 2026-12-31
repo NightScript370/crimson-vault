@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#050204">
   <title>Crimson Vault</title>
   <link rel="stylesheet" href="style.css">
@@ -11,22 +11,22 @@
   <!-- Every element with data-px is drawn in the game's own bitmap font (see PixelFont in game.js).
        data-px = glyph scale, data-ink = colour name. The plain text is the no-script fallback. -->
   <main id="stage">
-    <canvas id="game" aria-label="Crimson Vault game view"></canvas>
+    <canvas id="game" role="application" tabindex="-1" aria-label="Crimson Vault. Space switches gravity, P pauses."></canvas>
 
     <section id="hud" class="hud" hidden>
       <div class="hud-left">
         <span id="hud-distance" data-px="2" data-ink="gold">0 M</span>
         <div class="hud-row">
           <span id="hud-tier" data-px="1" data-ink="rose">TIER I</span>
-          <span id="hud-friends" class="friends" role="img" aria-label="Friends: 0 of 2"><i></i><i></i></span>
+          <span id="hud-friends" class="friends" role="img" aria-label="Friends: 0"></span>
         </div>
       </div>
       <div class="hud-right">
         <div id="hud-gravity" class="gravity" role="img" aria-label="Gravity down">
           <i class="up"></i><i class="down"></i>
         </div>
-        <button id="btn-mute" class="icon-btn" type="button" aria-label="Mute sound"><i class="ico-sound"></i></button>
-        <button id="btn-pause" class="icon-btn" type="button" aria-label="Pause"><i class="ico-pause"></i></button>
+        <button id="btn-mute" class="icon-btn" type="button" aria-label="Mute sound" aria-keyshortcuts="M" title="Mute (M)"><i class="ico-sound"></i></button>
+        <button id="btn-pause" class="icon-btn" type="button" aria-label="Pause" aria-keyshortcuts="P" title="Pause (P)"><i class="ico-pause"></i></button>
       </div>
     </section>
 
@@ -39,38 +39,78 @@
     </section>
 
     <section id="meter" class="meter" hidden>
-      <span data-px="1" data-ink="rose">NEXT GUARDIAN</span>
-      <div class="meter-bar"><i id="meter-fill"></i></div>
+      <div id="flower-row" class="meter-row flowers"><span data-px="1" data-ink="bone">FLOWER DUEL</span><div class="meter-bar"><i id="flower-fill"></i></div></div>
+      <div class="meter-row"><span data-px="1" data-ink="rose">NEXT GUARDIAN</span><div class="meter-bar"><i id="meter-fill"></i></div></div>
     </section>
 
-    <div id="notice" class="notice" aria-live="polite">
+    <div id="notice" class="notice" aria-hidden="true">
       <span id="notice-main" data-px="2" data-ink="gold"></span>
       <span id="notice-sub" data-px="1" data-ink="bone"></span>
     </div>
   </main>
 
-  <section id="screen-title" class="screen">
+  <!-- What a screen reader hears. The bitmap text itself is drawn as pictures. -->
+  <div id="say" class="unseen" aria-live="polite"></div>
+
+  <section id="screen-title" class="screen" aria-label="Title screen" tabindex="-1">
     <h1><span data-px="3" data-ink="title">CRIMSON VAULT</span></h1>
     <div class="rule"></div>
     <p><span data-px="1" data-ink="bone">SPACE / UP / TAP REVERSES GRAVITY</span></p>
-    <p><span data-px="1" data-ink="rose">CLOSE SHAVES AND DAISIES</span></p>
-    <p><span data-px="1" data-ink="rose">CALL THE NEXT BOSS SOONER</span></p>
-    <p><span data-px="1" data-ink="gold">BEAT A BOSS, GAIN A FRIEND</span></p>
+    <p><span data-px="1" data-ink="rose">COLLECT DAISIES TO CALL A RIVAL</span></p>
+    <p><span data-px="1" data-ink="rose">WIN THE DUEL AND THEY JOIN YOU</span></p>
+    <p><span data-px="1" data-ink="gold">BOSSES BRING LOST FRIENDS BACK</span></p>
     <p class="prompt"><span data-px="1" data-ink="gold">PRESS SPACE OR TAP TO START</span></p>
     <p><span id="title-best" data-px="1" data-ink="bone">BEST 0 M</span></p>
-  </section>
-
-  <section id="screen-pause" class="screen" hidden>
-    <div class="panel">
-      <h2><span data-px="3" data-ink="title">PAUSED</span></h2>
-      <button id="btn-resume" class="btn primary" type="button"><span data-px="1" data-ink="gold">RESUME</span></button>
-      <button id="btn-quit" class="btn" type="button"><span data-px="1" data-ink="bone">RESTART RUN</span></button>
+    <div class="tools">
+      <button id="btn-title-mute" class="icon-btn" type="button" aria-label="Mute sound" aria-keyshortcuts="M" title="Mute (M)"><i class="ico-sound"></i></button>
+      <button id="btn-title-speed" class="btn mini" type="button"><span id="title-speed-label" data-px="1" data-ink="bone">SPEED: 100%</span></button>
+      <button id="btn-practice" class="btn mini" type="button"><span data-px="1" data-ink="bone">PRACTICE</span></button>
+    </div>
+    <div class="picker" role="group" aria-label="Character">
+      <button id="pick-prev" type="button" aria-label="Previous character"><i></i></button>
+      <span id="pick-name" data-px="1" data-ink="bone"></span>
+      <button id="pick-next" type="button" aria-label="Next character"><i></i></button>
     </div>
   </section>
 
-  <section id="screen-over" class="screen" hidden>
+  <!-- PRACTICE on the title screen, or type PROCEED there. -->
+  <section id="screen-levels" class="screen" role="dialog" aria-labelledby="h-levels" tabindex="-1" hidden>
+    <div class="panel levels">
+      <h2 id="h-levels"><span data-px="2" data-ink="title">LEVEL SELECT</span></h2>
+      <div class="pickers">
+      <div class="picker tier" role="group" aria-label="Starting tier">
+        <button id="tier-prev" type="button" aria-label="Lower tier"><i></i></button>
+        <span id="level-tier" data-px="1" data-ink="gold">TIER I</span>
+        <button id="tier-next" type="button" aria-label="Higher tier"><i></i></button>
+      </div>
+      <div class="picker tier" role="group" aria-label="Friends to start with">
+        <button id="friends-prev" type="button" aria-label="Fewer friends"><i></i></button>
+        <span id="level-friends" data-px="1" data-ink="gold">NO FRIENDS</span>
+        <button id="friends-next" type="button" aria-label="More friends"><i></i></button>
+      </div>
+      </div>
+      <div id="level-list" class="level-list"></div>
+      <p class="keys"><span data-px="1" data-ink="rose">F: FRIENDS / ENTER: START / ESC: BACK</span></p>
+      <button id="btn-levels-back" class="btn mini" type="button"><span data-px="1" data-ink="bone">BACK</span></button>
+    </div>
+  </section>
+
+  <section id="screen-pause" class="screen" role="dialog" aria-labelledby="h-pause" tabindex="-1" hidden>
     <div class="panel">
-      <h2><span data-px="3" data-ink="title">GAME OVER</span></h2>
+      <h2 id="h-pause"><span data-px="3" data-ink="title">PAUSED</span></h2>
+      <button id="btn-resume" class="btn primary" type="button"><span data-px="1" data-ink="gold">RESUME</span></button>
+      <button id="btn-quit" class="btn" type="button"><span data-px="1" data-ink="bone">RESTART RUN</span></button>
+      <div class="btn-row">
+        <button id="btn-music" class="btn" type="button" aria-keyshortcuts="N" title="Music (N)"><span id="music-label" data-px="1" data-ink="bone">MUSIC: ON</span></button>
+        <button id="btn-speed" class="btn" type="button"><span id="speed-label" data-px="1" data-ink="bone">SPEED: 100%</span></button>
+      </div>
+      <button id="btn-pause-title" class="btn" type="button"><span data-px="1" data-ink="bone">TITLE SCREEN</span></button>
+    </div>
+  </section>
+
+  <section id="screen-over" class="screen" role="dialog" aria-labelledby="h-over" aria-describedby="over-cause over-total" tabindex="-1" hidden>
+    <div class="panel">
+      <h2 id="h-over"><span data-px="3" data-ink="title">GAME OVER</span></h2>
       <p><span id="over-cause" data-px="1" data-ink="rose"></span></p>
       <dl>
         <div><dt><span data-px="1" data-ink="bone">DISTANCE</span></dt><dd><span id="over-distance" data-px="1" data-ink="gold"></span></dd></div>
@@ -80,11 +120,38 @@
         <div><dt><span data-px="1" data-ink="bone">BOSSES DEFEATED</span></dt><dd><span id="over-bosses" data-px="1" data-ink="gold"></span></dd></div>
         <div><dt><span data-px="1" data-ink="bone">SHOTS RETURNED</span></dt><dd><span id="over-counters" data-px="1" data-ink="gold"></span></dd></div>
       </dl>
-      <button id="btn-retry" class="btn primary" type="button"><span data-px="1" data-ink="gold">RETRY</span></button>
+      <div class="btn-row">
+        <button id="btn-retry" class="btn primary" type="button"><span data-px="1" data-ink="gold">RETRY</span></button>
+        <button id="btn-over-title" class="btn" type="button"><span data-px="1" data-ink="bone">TITLE SCREEN</span></button>
+      </div>
     </div>
   </section>
 
   <noscript>Crimson Vault needs JavaScript to run.</noscript>
+  <!-- One file for each enemy, boss and rival. They have to come before the game. -->
+  <script src="enemies/gargoyle.js"></script>
+  <script src="enemies/mimic.js"></script>
+  <script src="enemies/powder-imp.js"></script>
+  <script src="enemies/puffcap.js"></script>
+  <script src="enemies/scarab.js"></script>
+  <script src="enemies/snapshell.js"></script>
+  <script src="enemies/stoneface.js"></script>
+  <script src="enemies/watcher.js"></script>
+  <script src="enemies/wraith.js"></script>
+  <script src="bosses/castle-sentinel.js"></script>
+  <script src="bosses/crimson-warden.js"></script>
+  <script src="bosses/golden-sovereign.js"></script>
+  <script src="bosses/mirror-knight.js"></script>
+  <script src="bosses/bell-ringer.js"></script>
+  <script src="bosses/crimson-weaver.js"></script>
+  <script src="bosses/gravity-thief.js"></script>
+  <script src="bosses/twin-jesters.js"></script>
+  <script src="bosses/crimson-vault.js"></script>
+  <script src="rivals/kris.js"></script>
+  <script src="rivals/susie.js"></script>
+  <script src="rivals/ralsei.js"></script>
+  <script src="rivals/noelle.js"></script>
+  <script src="rivals/clover.js"></script>
   <script src="game.js"></script>
 </body>
 </html>
