@@ -2496,217 +2496,14 @@ class ParticleSystem {
   clear() { for (const p of this.pool) p.life = 0; }
 }
 
-/**
- * The soundtrack, written out as text and played by a handful of oscillators.
- *
- *   chords  scale degree of each bar's chord (0 is the home note)
- *   lead    four bars a line, one character per eighth: a scale degree (0-9, a = 10, b = 11),
- *           '-' holds the last note and '.' is silence. Lines are played in turn.
- *   bass    sixteenths, one bar: r root, o octave above, f fifth
- *   drums   sixteenths, one bar: k kick, s snare, h hat
- */
-const SCALES = { minor: [0, 2, 3, 5, 7, 8, 10], harmonic: [0, 2, 3, 5, 7, 8, 11], phrygian: [0, 1, 3, 5, 7, 8, 10], dorian: [0, 2, 3, 5, 7, 9, 10] };
-const SONGS = {
-  title: { bpm: 84, root: 50, scale: 'harmonic', chords: [0, 3, 5, 4], wave: 'triangle', arp: 0.8,
-    lead: ['4---2-3-5---3---7---5-4-4-------', '4---7-6-5---7-8-7---5-3-4-------'], bass: 'r.......f.......', drums: '' },
-  run: { bpm: 126, root: 50, scale: 'minor', chords: [0, 5, 2, 6, 0, 5, 3, 4], wave: 'square', arp: 1,
-    lead: ['0.2.4--.5.4.2--.4.2.4.6-8---6---', '7.6.4--.5.7.9--.7.5.3.5-4-------', '................................', '4-4.2.4.5-5.4.5.6-4.2-4-6-8-6-4-'],
-    bass: 'r.r.o.r.r.r.o.f.', drums: 'k.h.s.h.k.k.s.h.' },
-  over: { bpm: 66, root: 50, scale: 'harmonic', chords: [0, 5, 3, 4], wave: 'triangle', arp: 0.5, lead: ['7---4---5---7---3---5---6---4---'], bass: 'r...............', drums: '' },
-  // A friendly fight, but a fight.
-  duel: { bpm: 148, root: 52, scale: 'dorian', chords: [0, 3, 5, 6, 0, 3, 6, 4], wave: 'square', arp: 1,
-    lead: ['4.4-7-6.4-2-3-..5.5-7-5.3-1-2-..', '7.7-9-8.7-4-5-..6.8-7-6.4-3-4---'], bass: 'r.o.r.r.f.o.r.f.', drums: 'k.h.s.hkk.h.s.hh' },
-};
-
-class Music {
-  /** ctx: an audio context. out: the node to play into. */
-  constructor(ctx, out) {
-    this.ctx = ctx; this.out = out;
-    this.song = null; this.name = ''; this.heat = 0;
-    const n = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.25), ctx.sampleRate), d = n.getChannelData(0);
-    for (let i = 0, q = 1; i < d.length; i++) { q = (q * 16807) % 2147483647; d[i] = q / 1073741823.5 - 1; }
-    this.noise = n;
-  }
-  /** heat 0..1 brings in more of the band. pace speeds the whole thing up a little. */
-  play(name, heat = 0, pace = 1) {
-    this.heat = heat; this.pace = pace;
-    if (name === this.name) return;
-    const t = this.ctx.currentTime;
-    if (this.bus) {          // let the old one go, taking everything already scheduled with it
-      const old = this.bus;
-      old.gain.cancelScheduledValues(t); old.gain.setValueAtTime(1, t); old.gain.linearRampToValueAtTime(0, t + 0.25);
-      setTimeout(() => old.disconnect(), 700);
-    }
-    this.name = name; this.song = SONGS[name] || null;
-    if (!this.song) { this.bus = null; return; }
-    this.bus = this.ctx.createGain(); this.bus.connect(this.out);
-    this.step = 0; this.next = t + 0.12;
-  }
-  /** Write out everything due before `until`. */
-  fill(until) {
-    if (!this.song) return;
-    if (this.next < this.ctx.currentTime) this.next = this.ctx.currentTime + 0.02;       // the page was busy: carry on from here
-    while (this.next < until) {
-      this.sixteenth(this.step++, this.next);
-      this.next += 15 / (this.song.bpm * this.pace);
-    }
-  }
-  pitch(degree, octave, slip) {
-    const s = SCALES[this.song.scale];
-    return 440 * 2 ** ((this.song.root + slip + s[((degree % 7) + 7) % 7] + 12 * (Math.floor(degree / 7) + octave) - 69) / 12);
-  }
-  sixteenth(step, t) {
-    const S = this.song, unit = 15 / (S.bpm * this.pace), at = step % 16, bar = Math.floor(step / 16), chord = S.chords[bar % S.chords.length];
-    const slip = S.slip && Math.floor(bar / 4) % 4 > 1 ? S.slip : 0, h = this.heat;
-    const b = S.bass[at];
-    if (b && b !== '.') this.voice('triangle', this.pitch(chord + (b === 'f' ? 4 : 0), b === 'o' ? 0 : -1, slip), t, unit * 1.7, 0.1);
-    if (S.arp && (h > 0.3 || step % 2 === 0)) this.voice('square', this.pitch(chord + [0, 2, 4, 7, 4, 2, 4, 2][Math.floor(step / (h > 0.3 ? 1 : 2)) % 8], 1, slip), t, unit * 0.9, 0.011 * S.arp);
-    if (S.lead.length && step % 2 === 0) {
-      this.lead(step, t, unit, slip, 1);
-      if (S.echo && step >= S.echo * 2) this.lead(step - S.echo * 2, t, unit, slip, 0.5);
-    }
-    const d = S.drums[at];
-    if (d === 'k') this.kick(t); else if (d === 's') this.hiss(t, 0.13, 0.05, 1400); else if (d === 'h' || (h > 0.6 && S.drums && at % 2 === 1)) this.hiss(t, 0.035, 0.02, 7000);
-  }
-  lead(step, t, unit, slip, share) {
-    const S = this.song, line = S.lead[Math.floor(step / 64) % S.lead.length], i = step % 64 / 2, c = line[i];
-    if (c === '.' || c === '-') return;
-    let n = 1; while (line[i + n] === '-') n++;
-    const f = this.pitch(parseInt(c, 16), 1, slip), len = unit * 2 * n * 0.92, vol = { square: 0.026, sawtooth: 0.024, triangle: 0.06 }[S.wave] * share;
-    if (S.bells) { this.voice('sine', f, t, 1.4, 0.06, true); this.voice('sine', f * 2.76, t, 0.5, 0.016, true); this.voice('sine', f * 5.4, t, 0.2, 0.008, true); }
-    else this.voice(S.wave, share < 1 ? f * 2 : f, t, len, vol);
-  }
-  voice(type, freq, t, len, vol, ring) {
-    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
-    o.type = type; o.frequency.setValueAtTime(freq, t);
-    g.gain.value = 0; g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + 0.008);
-    if (!ring) g.gain.exponentialRampToValueAtTime(vol * 0.55, t + Math.max(0.02, len * 0.7));
-    g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(0.04, len));
-    o.connect(g).connect(this.bus); o.start(t); o.stop(t + len + 0.05);
-  }
-  kick(t) {
-    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
-    o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.11);
-    g.gain.value = 0; g.gain.setValueAtTime(0.16, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
-    o.connect(g).connect(this.bus); o.start(t); o.stop(t + 0.18);
-  }
-  hiss(t, len, vol, above) {
-    const n = this.ctx.createBufferSource(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
-    n.buffer = this.noise; f.type = 'highpass'; f.frequency.value = above;
-    g.gain.value = 0; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
-    n.connect(f).connect(g).connect(this.bus); n.start(t); n.stop(t + len + 0.02);
-  }
-}
-
-/** Synthesised effects and music. Silent until the first user gesture unlocks audio. */
-/** Noises that belong to one enemy or boss, by name. Filled in from their files. */
-const MORE_SOUNDS = {};
-
-class AudioSystem {
-  constructor() { this.ctx = null; this.muted = Storage.get('muted') === '1'; this.musicOff = Storage.get('music') === '0'; }
-  unlock() {
-    if (!this.ctx) {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return;
-      try { this.wire(new AC()); } catch (e) { return; }
-    }
-    if (this.ctx.state === 'suspended' && !document.hidden) this.ctx.resume();
-  }
-  /** Everything passes through one gentle limiter, so a busy moment never crackles. */
-  wire(ctx) {
-    const limit = ctx.createDynamicsCompressor();
-    limit.threshold.value = -16; limit.ratio.value = 20; limit.attack.value = 0.001; limit.release.value = 0.15;
-    const out = ctx.createGain(); out.gain.value = 0.8;
-    limit.connect(out).connect(ctx.destination);
-    this.effects = ctx.createGain(); this.effects.gain.value = 2.2; this.effects.connect(limit);
-    this.band = ctx.createGain(); this.band.gain.value = 0; this.band.connect(limit);
-    this.music = new Music(ctx, this.band);
-    this.ctx = ctx;
-  }
-  toggle() { this.muted = !this.muted; Storage.set('muted', this.muted ? '1' : '0'); return this.muted; }
-  toggleMusic() { this.musicOff = !this.musicOff; Storage.set('music', this.musicOff ? '0' : '1'); return !this.musicOff; }
-  /** The page has been hidden or shown again. */
-  sleep(hidden) { if (this.ctx) hidden ? this.ctx.suspend() : this.ctx.resume(); }
-
-  /** Called many times a second: choose the right music for what is going on, and keep it topped up. */
-  score(game) {
-    if (!this.ctx || this.ctx.state !== 'running') return;
-    const b = game.boss, t = this.ctx.currentTime;
-    let name = 'run', heat = clamp((game.tier - 1) / 6, 0, 1), pace = 1 + (game.tier - 1) * 0.014, vol = 0.6;
-    if (game.state === 'title' || game.state === 'levels') { name = 'title'; pace = 1; }
-    else if (game.state === 'over') { name = 'over'; pace = 1; }
-    else if (game.state === 'dying') name = '';
-    else if (game.phase === 'victory') name = '';                         // leave room for the fanfare
-    else if (game.phase === 'approach') vol = 0.25;                       // it is getting close
-    else if (b) { name = b.type.id; heat = b.hurt; pace = 1 + b.k * 0.06 + (b.hurt >= 0.6 ? 0.05 : 0); }
-    if (game.state === 'paused') vol *= 0.3;
-    if (this.muted || this.musicOff) { name = ''; vol = 0; }
-    this.band.gain.setTargetAtTime(vol, t, 0.12);
-    this.music.play(name, heat, pace);
-    this.music.fill(t + 0.3);
-  }
-
-  tone(from, to, dur, type, vol, delay) {
-    if (!this.ctx || this.muted) return;
-    const t = this.ctx.currentTime + (delay || 0), o = this.ctx.createOscillator(), g = this.ctx.createGain();
-    o.type = type;
-    o.frequency.setValueAtTime(from, t);
-    o.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + dur);
-    g.gain.value = 0; g.gain.setValueAtTime(vol, t);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g).connect(this.effects);
-    o.start(t); o.stop(t + dur + 0.02);
-  }
-  /** A burst of noise: `high` is where the filter starts, sweeping to `low`. */
-  gust(high, low, dur, vol, type = 'bandpass', delay = 0) {
-    if (!this.ctx || this.muted) return;
-    const t = this.ctx.currentTime + delay, n = this.ctx.createBufferSource(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
-    n.buffer = this.music.noise; n.loop = true; f.type = type; f.Q.value = 0.9;
-    f.frequency.setValueAtTime(high, t); f.frequency.exponentialRampToValueAtTime(low, t + dur);
-    g.gain.value = 0; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    n.connect(f).connect(g).connect(this.effects); n.start(t); n.stop(t + dur + 0.02);
-  }
-  /** `x` tells some sounds how: a lane (1 high, 0 middle, -1 low), or a countdown. */
-  play(name, x = 0) {
-    const T = (...a) => this.tone(...a), N = (...a) => this.gust(...a);
-    switch (name) {
-      case 'up': T(240, 520, 0.1, 'square', 0.035); break;
-      case 'down': T(520, 240, 0.1, 'square', 0.035); break;
-      case 'spring': T(260, 920, 0.16, 'triangle', 0.13); T(520, 1500, 0.12, 'square', 0.03, 0.03); break;
-      case 'squish': T(420, 130, 0.09, 'sine', 0.16); T(240, 980, 0.17, 'triangle', 0.12, 0.05); break;
-      case 'creak': N(1500, 500, 0.12, 0.09, 'bandpass'); T(170, 120, 0.12, 'sawtooth', 0.025); break;
-      case 'crumble': N(1800, 160, 0.3, 0.2, 'lowpass'); T(110, 45, 0.18, 'triangle', 0.09); break;
-      case 'land': N(700, 200, 0.05, 0.07); T(120, 60, 0.06, 'triangle', 0.09); break;
-      case 'die': T(300, 40, 0.45, 'sawtooth', 0.09); T(90, 30, 0.5, 'square', 0.06); break;
-      case 'shot': T(330, 150, 0.12, 'square', 0.03); break;
-      case 'charge': T(220, 660, 0.4, 'triangle', 0.035); break;
-      case 'heavy': T(190, 80, 0.25, 'sawtooth', 0.05); break;
-      case 'turn': T(520, 1560, 0.14, 'triangle', 0.08); T(1560, 1560, 0.1, 'square', 0.02, 0.1); break;
-      case 'ready': T(1760, 1760, 0.09, 'triangle', 0.14); T(2637, 2637, 0.12, 'triangle', 0.1, 0.05); break;        // about to arrive: switch
-      case 'tick': T(x > 1 ? 523 : 1047, x > 1 ? 523 : 1047, 0.1, 'square', 0.05); break;                         // three, two, one
-      case 'slash': N(5000, 900, 0.18, 0.16); T(1400, 500, 0.12, 'triangle', 0.03); break;
-      case 'fuse': T(900, 1100, 0.06, 'square', 0.045); break;
-      case 'boom': N(2600, 70, 0.55, 0.4, 'lowpass'); T(140, 30, 0.4, 'sawtooth', 0.09); T(70, 25, 0.45, 'square', 0.06); break;
-      case 'reflect': T(700, 1400, 0.12, 'square', 0.06); T(1050, 2100, 0.16, 'triangle', 0.08, 0.04); break;
-      case 'hurt': T(260, 70, 0.22, 'sawtooth', 0.08); break;
-      case 'stomp': T(180, 620, 0.14, 'square', 0.06); T(900, 1500, 0.14, 'triangle', 0.08, 0.05); break;
-      case 'shave': T(1200, 1700, 0.06, 'triangle', 0.09); break;
-      case 'bloom': T(880, 880, 0.08, 'triangle', 0.08); T(1319, 1319, 0.14, 'triangle', 0.08, 0.06); break;
-      case 'friend': [523, 659, 784].forEach((f, i) => T(f, f, 0.16, 'triangle', 0.09, 0.5 + i * 0.09)); break;
-      case 'rescue': T(200, 900, 0.25, 'sawtooth', 0.06); T(784, 392, 0.4, 'triangle', 0.09, 0.1); break;
-      case 'gate': [392, 494, 587, 784].forEach((f, i) => T(f, f, 0.3, 'triangle', 0.08, i * 0.09)); break;
-      case 'win': [392, 523, 659, 784, 1047].forEach((f, i) => T(f, f, 0.35, 'square', 0.04, i * 0.11)); break;
-      case 'start': T(196, 392, 0.2, 'triangle', 0.09); break;
-      default: if (MORE_SOUNDS[name]) MORE_SOUNDS[name](T, N, x);
-    }
-  }
-}
-
 /** localStorage that cannot throw (private windows, blocked storage, file://). */
 const Storage = {
   get(k) { try { return localStorage.getItem('crimson-vault.' + k); } catch (e) { return null; } },
   set(k, v) { try { localStorage.setItem('crimson-vault.' + k, v); } catch (e) { /* score just won't persist */ } },
 };
+
+const createAudio = typeof module !== 'undefined' && module.exports ? require('./audio') : window.CrimsonAudio;
+const { AudioSystem, SONGS, THEMES, SCALES, MORE_SOUNDS, arrangeBoss } = createAudio(Storage, clamp);
 
 /* ============================================================ 10. FONT & UI */
 
@@ -4185,16 +3982,19 @@ function addEnemy(e) {
  *   name       as in CHARACTERS
  *   moves      as for a boss: two of them, the first being the one they open with
  *   skins      { name: (view, q, x, y, t) } added to SKINS, for skinned()
+ *   theme      optional: { file, gain, end } a recording for their duel. gain evens out how loud it is, and end is where
+ *                it goes back to the start, in seconds, if it fades to silence before it is over. See THEMES in audio.js
  */
 function addBoss({ moves, shots, sprite, song, sounds, ...type }) {
   BOSS_TYPES.push(type);
   addNew(MOVES, moves, 'move', type.id);
   addNew(Projectile.KINDS, shots, 'shot', type.id);
   addNew(BossArt, { [type.id]: sprite }, 'boss', type.id);
-  addNew(SONGS, { [type.id]: song }, 'song', type.id);
+  addNew(SONGS, { [type.id]: arrangeBoss(type.id, song) }, 'song', type.id);
   addNew(MORE_SOUNDS, sounds, 'sound', type.id);
 }
-function addRival({ name, moves, skins }) {
+function addRival({ name, moves, skins, theme }) {
+  if (theme) addNew(THEMES, { [name]: theme }, 'theme', name);
   addNew(DUELS, { [name]: Object.keys(moves) }, 'rival', name);
   addNew(MOVES, moves, 'move', name);
   addNew(SKINS, skins, 'skin', name);
@@ -4374,6 +4174,7 @@ class Game {
   dare() {
     if (this.phase !== 'run') return 1;
     this.dares++;
+    if (this.dares === CONFIG.DARE_MOST) this.audio.play('flourish');
     this.dareLeft = CONFIG.DARE_TIME;
     if (this.dares === 2) this.teach('dare', 'DARING', 'KEEP TAKING RISKS AND EACH IS WORTH MORE');
     if (this.dares % CONFIG.DARE_DAISY === 0) {
@@ -4385,13 +4186,16 @@ class Game {
   }
   get daring() { return clamp(this.dares, 1, CONFIG.DARE_MOST); }
   tickDares() {
-    if (this.phase === 'run' && !this.rescuing && this.dares && (this.dareLeft -= DT) <= 0) this.dares = 0;
+    if (this.phase === 'run' && !this.rescuing && this.dares && (this.dareLeft -= DT) <= 0) {
+      if (this.dares > 1) this.audio.play('broken');
+      this.dares = 0;
+    }
   }
   onShave(x, y) {
     if (this.rescuing) return;
     const k = this.dare();
     this.reward(CONFIG.SHAVE_BONUS * k, CONFIG.SHAVE_CHARGE, k > 1 ? `CLOSE X${k} ` : 'CLOSE ', this.player.x, this.player.y - 30);
-    this.audio.play('shave');
+    this.audio.play('shave', k);
     this.particles.burst((x + this.player.x) / 2, (y + this.player.y) / 2, 8, 110, [PAL.g4, PAL.t3], 0.25, 2, 0);
   }
   /** Daisies call the next rival. With nobody left to duel, they hurry the boss instead. */
@@ -4408,13 +4212,13 @@ class Game {
     this.chainEnd = this.clock + CONFIG.CHAIN_TIME;
     const n = this.chain, paid = n >= CONFIG.CHAIN_FROM;
     this.reward(CONFIG.SHAVE_BONUS * this.dare(), CONFIG.SHAVE_CHARGE, n > 1 ? `CHAIN ${n} ` : 'BOUNCE ', p.x, y);
-    this.audio.play('squish');
+    this.audio.play('squish', n);
     this.particles.burst(h.cx, h.cy, 14, 120, [PAL.f1, PAL.f2, '#ffffff'], 0.4, 3, 160);
     if (!paid) return;
     this.addFlowers(1);
     this.popup('+1 DAISY', p.x, y - 13);
     this.teach('chain', 'CHAIN', `FROM ${CONFIG.CHAIN_FROM} IN A ROW, EACH EARNS A DAISY`);
-    this.audio.play('bloom');
+    this.audio.play('bloom', n);
     this.particles.burst(h.cx, h.cy, 14, 100, ['#ffffff', PAL.g3, PAL.g4], 0.5, 2, 60);
   }
   /** Whether there is anything to be afraid of around a daisy: a trap, an enemy, a wall or a drop. */
@@ -4431,13 +4235,14 @@ class Game {
     this.reward(CONFIG.BLOSSOM_BONUS * value * k, 0, value > 1 ? 'TOLL ' : '', h.cx, h.cy - 10);
     this.addFlowers(value);
     if (this.party.rival) this.teach('daisy', 'DAISY', `${CONFIG.FLOWERS} OF THEM CALL A RIVAL TO A DUEL`);
-    this.audio.play('bloom');
+    this.audio.play(value > 1 ? 'prize' : 'bloom', k);
     this.particles.burst(h.cx, h.cy, 16, 100, ['#ffffff', PAL.g3, PAL.g4], 0.5, 2, 60);
   }
   startBoss(index) {
     const rival = this.encounters.rival, next = this.party.next;
     this.boss = new Boss(index + (rival ? this.encounters.duels : 0), { floorY: CONFIG.ARENA_FLOOR, ceilY: CONFIG.ARENA_CEIL },
       this.view ? this.view.bossOffset() : 290, new RNG(this.newSeed()), this.planner, rival ? duelType(rival) : this.encounters.lineup.at(index));
+    this.boss.perfect = true;
     this.boss.playerX = this.player.x; this.boss.past.fill(this.player.y);
     this.ui.boss(this.boss);
     const tip = this.boss.type.tip;              // shown on the way in when a hint later on would hide the action
@@ -4525,6 +4330,7 @@ class Game {
 
   /** Something fatal happened. A friend can take the blow; otherwise the run is over. */
   strike(cause) {
+    if (this.boss) this.boss.perfect = false;
     const friend = this.party.spend(this.player);
     if (!friend) return this.die(cause);
     this.rescue = CONFIG.RESCUE_TIME; this.rescuing = true;
@@ -4601,7 +4407,11 @@ class Game {
     const p = this.player, x = p.x;
     for (const s of this.world.segments) {
       if (s.x > x + 700 || s.x + s.w < x - 200) continue;
-      for (const h of s.hazards) { const k = ENEMY_HAZARDS[h.kind]; if (k && k.tick && !h.taken) k.tick(this, h, sprung); }
+      for (const h of s.hazards) {
+        if (h.taken) continue;
+        ENEMY_HAZARDS[h.kind]?.tick?.(this, h, sprung);
+        this.audio.enemy?.(h, this, DT);
+      }
       for (const m of s.movers) { const k = ENEMY_MOVERS[m.kind]; if (k && k.tick) k.tick(this, m); }
       const q = s.moth, at = q ? Math.floor((x - q.x) / 4) : -1;
       if (!q || q.done) continue;
@@ -4735,7 +4545,7 @@ function boot() {
     if (e.code === 'KeyN') { if (!e.repeat) music(); return; }
     if (e.code === 'KeyM') { if (!e.repeat) mute(); return; }
     if (game.state === 'title' && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) { e.preventDefault(); game.pick(e.code === 'ArrowLeft' ? -1 : 1); return; }
-    if (!ACTION.has(e.code)) return;
+    if (e.target.type === 'range' || !ACTION.has(e.code)) return;
     // A button reached with Tab keeps its native Enter/Space behaviour, once per press.
     if (e.target instanceof HTMLButtonElement && e.code !== 'ArrowUp') { if (e.repeat) e.preventDefault(); return; }
     e.preventDefault();
@@ -4760,7 +4570,7 @@ function boot() {
   let pressed = false;
   window.addEventListener('click', e => {
     const used = pressed; pressed = false;
-    if (!used && game.state !== 'play' && !e.target.closest('button, .picker, .tools')) game.action(false);
+    if (!used && game.state !== 'play' && !e.target.closest('button, .picker, .tools, .mixer')) game.action(false);
   });
   for (const type of ['touchmove', 'gesturestart', 'dblclick']) document.addEventListener(type, e => { if (game.state === 'play') e.preventDefault(); }, { passive: false });
   document.addEventListener('contextmenu', e => e.preventDefault());
@@ -4771,6 +4581,16 @@ function boot() {
   const showMusic = () => ui.text('music-label', audio.musicOff ? 'MUSIC: OFF' : 'MUSIC: ON');
   const music = () => { audio.toggleMusic(); showMusic(); };
   showMusic();
+  for (const key of ['music', 'effects']) {
+    const slider = document.getElementById(key + '-volume');
+    const output = document.getElementById(key + '-percent');
+    slider.value = audio.levels[key];
+    output.value = slider.value + '%';
+    slider.addEventListener('input', () => {
+      audio.setLevel(key, slider.value);
+      output.value = slider.value + '%';
+    });
+  }
   on('btn-music', music);
   on('btn-mute', mute); on('btn-title-mute', mute);
   on('btn-speed', () => game.nextPace()); on('btn-title-speed', () => game.nextPace());
@@ -4811,7 +4631,7 @@ function boot() {
   return game;
 }
 
-const API = { CONFIG, DEATH, Difficulty, World, Game, Boss, Plan, Env, TravelEnv, ArenaEnv, TrajectoryValidator, CollisionSystem, SectionBuilder, ENEMIES, ROOMS, tryOut, Projectile, PATTERNS, BOSS_TYPES, DUELS, duelType, SONGS, SCALES, Solid, AudioSystem, MOVES, Lineup, Party, RNG, ROSTER, HW, HH };
+const API = { CONFIG, DEATH, Difficulty, World, Game, Boss, Plan, Env, TravelEnv, ArenaEnv, TrajectoryValidator, CollisionSystem, SectionBuilder, ENEMIES, ROOMS, tryOut, Projectile, PATTERNS, BOSS_TYPES, DUELS, duelType, SONGS, THEMES, SCALES, Solid, AudioSystem, MOVES, Lineup, Party, RNG, ROSTER, HW, HH };
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 else window.CrimsonVault = Object.assign(API, { game: boot() });
 })();

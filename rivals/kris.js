@@ -6,6 +6,7 @@
 
   return {
     name: 'Kris',
+    theme: { file: 'rivals/vs-kris.mp3', gain: 0.22, end: 729.1 },
     moves: {
       mirror: m => { const g = cut(m); return [slash(0, 0), shot(g, m.r.pick([1, -1]), 'wave'), slash(g * 2, 1, 'riposte')]; },
       crossing: m => {

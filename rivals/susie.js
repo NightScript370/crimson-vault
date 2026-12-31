@@ -6,6 +6,7 @@
 
   return {
     name: 'Susie',
+    theme: { file: 'rivals/vs-susie.mp3', gain: 0.30 },
     moves: {
       cleave: m => {
         const n = 2 + Math.round(m.k * 2 + m.hurt), a = m.r.pick([1, -1]), out = [];

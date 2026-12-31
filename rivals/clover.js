@@ -6,6 +6,7 @@
 
   return {
     name: 'Clover',
+    theme: { file: 'rivals/vs-clover.mp3', gain: 0.54, end: 141.1 },
     moves: {
       volley: m => {
         const n = 2 + Math.round(m.k * 2 + m.hurt), g = cut(m), out = [];

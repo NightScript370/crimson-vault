@@ -6,6 +6,7 @@
 
   return {
     name: 'Noelle',
+    theme: { file: 'rivals/vs-noelle.mp3', gain: 0.37, end: 141.7 },
     moves: {
       flurry: m => {
         const n = m.k + m.hurt > 0.4 ? 2 : 1, out = [];

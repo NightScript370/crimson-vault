@@ -6,6 +6,7 @@
 
   return {
     name: 'Ralsei',
+    theme: { file: 'rivals/vs-ralsei.mp3', gain: 0.30, end: 241 },
     moves: {
       flames: m => {
         const n = 2 + Math.round(m.k * 2 + m.hurt), out = [];

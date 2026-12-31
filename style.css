@@ -322,3 +322,10 @@ canvas { display: block; image-rendering: pixelated; }
   .prompt { animation: none; }
   .notice { transition: none; }
 }
+
+#screen-pause .panel { max-height: 95%; overflow-y: auto; }
+#screen-pause .panel > * { flex-shrink: 0; }
+.mixer { width: calc(var(--u) * 172); color: var(--gold); font: bold calc(var(--u) * 6) monospace; text-transform: uppercase; }
+.mixer label { display: grid; grid-template-columns: 8ch 1fr 5ch; align-items: center; min-height: max(26px, var(--u) * 13); }
+.mixer input { width: 100%; min-width: 0; margin: 0; accent-color: var(--gold); cursor: pointer; }
+.mixer output { text-align: right; }
