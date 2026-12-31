@@ -57,6 +57,7 @@ const CONFIG = {
   SHAVE_REACH: 8,               // passing an obstacle closer than this is a close shave
   SHAVE_CHARGE: 0.015, SHAVE_BONUS: 5,
   BLOSSOM_CHARGE: 0.03, BLOSSOM_BONUS: 10,
+  CHAIN_TIME: 2.5, CHAIN_FROM: 3,       // enemies bounced on within this many seconds of each other are a chain. From this one on, each is worth a daisy
   BOSS_BONUS: 250,              // for beating a boss with a full party, or nobody in reserve
 
   MAX_FRIENDS: 2,               // running with you at once. Anyone else you have beaten waits in reserve
@@ -68,6 +69,7 @@ const CONFIG = {
   GAP_EASY: 0.46, GAP_HARD: 0.31,        // least time between two required switches
   JITTER_EASY: 0.066, JITTER_HARD: 0.042,
   HAZARD_PAD: 2,                         // hazards are this much fatter for the validator
+  GAP_HAUNTED: 0.75, DEPTH_HAUNTED: 0.18,   // the same, and the most difficult the terrain gets, while something is interfering with the switch
   DECISION_TICKS: 5, MAX_STATES: 420, BOSS_STATES: 240, MAX_ATTEMPTS: 6, CHOICES: 4,
   NOVELTY: 0.9,                 // how much repeating itself counts against a section, next to one switch too many or too few
   TERRAIN_WORK: 1500, PLAN_WORK: 1500,   // validation done per tick, small enough never to hold up a frame
@@ -209,6 +211,10 @@ const CollisionSystem = {
   step(b, env, pad) {
     b.since += DT;
     if (env.flip) CollisionSystem.forceFlip(b);
+    if (env.copying) {                   // a copycat is about: `aim` is how high up this body has made it stand
+      const c = env.copying, side = b.g > 0 ? c.low : c.high;
+      if (!b.aim) b.aim = side; else if (b.since >= c.late) b.aim += clamp(side - b.aim, -c.rush * DT, c.rush * DT);
+    } else if (env.copying === null) b.aim = 0;
     b.vy = clamp(b.vy + b.g * CONFIG.GRAVITY * DT, -CONFIG.VMAX, CONFIG.VMAX);
     const solids = env.solids, n = env.nSolids;
     for (let i = 0; i < n; i++) {        // a lift carries whoever is on it, and pushes whoever is in its way: it never crushes
@@ -282,6 +288,7 @@ const CollisionSystem = {
         if (h.now < 0) continue;
         h.by = aim + h.off - h.bh / 2;
       }
+      if (h.copies) h.by = b.aim - h.bh / 2;
       if (h.bounce) {              // made to be landed on: come down on it and be thrown back up. Any other touch hurts
         const deep = b.g > 0 ? ny + HH - h.by : h.by + h.bh - ny + HH;
         if (deep <= 9) {
@@ -429,12 +436,14 @@ class Env {
     this.hazards = []; this.nHazards = 0;
     this.xL = 0; this.xR = 0; this.nx = 0; this.nxL = 0; this.nxR = 0;
     this.allowReflect = false;
+    this.copying = null;       // the copycat that is watching the runner, if any
   }
   gather(segments, x, nx) {
     this.xL = x - HW; this.xR = x + HW;
     this.nx = nx; this.nxL = nx - HW; this.nxR = nx + HW;
     const lo = this.xL - 10, hi = this.nxR + 10;
     let n = 0, m = 0;
+    this.copying = null;
     for (let i = 0; i < segments.length; i++) {
       const seg = segments[i];
       if (!seg || seg.x > hi || seg.x + seg.w < lo) continue;
@@ -448,6 +457,7 @@ class Env {
       const H = seg.hazards;
       for (let j = 0; j < H.length; j++) {
         const h = H[j];
+        if (h.copies && nx > h.from && nx < h.x0 + 60) this.copying = h;
         if (h.taken || h.x0 - h.amp - 40 > hi || h.x0 + h.amp + 40 < lo) continue;
         h.place(nx);
         if (h.bx < hi && h.bx + h.bw > lo) this.hazards[m++] = h;
@@ -486,7 +496,7 @@ class TravelEnv extends Env {
  */
 class ArenaEnv extends Env {
   constructor() {
-    super();
+    super(); this.copying = undefined;
     this.solids = [new Solid(0, 0, 0, 300, 0), new Solid(0, 0, 0, 300, 0)];
     this.nSolids = 2;
     this.boxes = [];
@@ -1222,6 +1232,10 @@ const bossMeter = (i, speed) => speed * Math.min(CONFIG.BOSS_MOST, CONFIG.BOSS_F
 /** Settled on either surface of the boss corridor. */
 const settledPlans = () => [Plan.at(CONFIG.ARENA_FLOOR - HH, 1, 1), Plan.at(CONFIG.ARENA_CEIL + HH, -1, -1)];
 
+/** Enemies that keep pace with the runner. Filled in by ENEMIES. */
+const HAUNTS = [];
+/** The one enemy being tried out, if the page was opened with ?try= and its name. */
+let trying = null;
 /** Kinds of enemy that count as something of their own when sections are compared: { kind, weight, mover }. Filled in by ENEMIES. */
 const DISTINCT = [];
 
@@ -1234,6 +1248,7 @@ class LevelGenerator {
     this.stats = { sections: 0, attempts: 0, rejected: 0, fallbacks: 0, rushed: 0, worstMs: 0, byPattern: {} };
     this.speedAt = x => world.speedAt(x);
     this.hurry = false;
+    this.haunted = false;                      // something is making switches harder: go easy
     this.habit = 0;                            // 1: the player has kept to the floor lately, -1: to the ceiling
     this.opening = 260;                        // nothing but plain corridor before this
   }
@@ -1250,9 +1265,12 @@ class LevelGenerator {
   }
 
   builder() {
-    const d = Difficulty.at(this.x);
+    const d = this.depth(this.x);
     return new SectionBuilder(this.x, this.floorY, this.ceilY, Difficulty.speed(this.x), d, this.rng, this.habit * CONFIG.LEAN);
   }
+
+  /** How difficult to make the terrain at `x`. */
+  depth(x) { return this.haunted ? Math.min(CONFIG.DEPTH_HAUNTED, Difficulty.at(x)) : Difficulty.at(x); }
 
   /** Forget any sections being weighed up. */
   fresh() { this.guide = false; this.job = this.best = null; this.fair = this.tries = 0; }
@@ -1270,11 +1288,11 @@ class LevelGenerator {
 
   /** Start checking a section. generateNext() sees it through, then calls `done` with the result. */
   validate(seg, done) {
-    const d = Difficulty.at(seg.x);
+    const d = this.depth(seg.x);
     this.env.begin(this.prev, seg, seg.x, seg.x + seg.w, this.speedAt);
     this.job = done;
     this.validator.start(this.entries, this.env,
-      { gap: Difficulty.switchGap(d), jitter: Difficulty.jitterTicks(d), pad: CONFIG.HAZARD_PAD, trace: this.guide });
+      { gap: this.haunted ? CONFIG.GAP_HAUNTED : Difficulty.switchGap(d), jitter: Difficulty.jitterTicks(d), pad: CONFIG.HAZARD_PAD, trace: this.guide });
   }
 
   /** A lantern moth to lead the way: routes through `seg` that have just been proven, one for each side to start from. */
@@ -1308,10 +1326,10 @@ class LevelGenerator {
     return ys;
   }
 
-  reachable(seg) { return this.validator.exportStates(Difficulty.settle(Difficulty.at(seg.x))); }
+  reachable(seg) { return this.validator.exportStates(Difficulty.settle(this.depth(seg.x))); }
   /** What would be owed after this section. */
   owedAfter(seg, turns) {
-    return clamp(this.owed + Difficulty.demand(Difficulty.at(seg.x)) * seg.w / this.speedAt(seg.x) - turns, -2, 2);
+    return clamp(this.owed + Difficulty.demand(this.depth(seg.x)) * seg.w / this.speedAt(seg.x) - turns, -2, 2);
   }
   accept(seg, turns, out = this.reachable(seg)) {
     this.owed = this.owedAfter(seg, turns);
@@ -1351,6 +1369,7 @@ class LevelGenerator {
   }
 
   choosePattern(d) {
+    if (trying && trying.patterns) return this.rng.pick(Object.keys(trying.patterns));
     const fav = ROOMS[roomAt(this.x)].favours;
     let total = 0;
     const w = this.w || (this.w = new Array(PATTERN_NAMES.length));
@@ -1379,7 +1398,7 @@ class LevelGenerator {
   }
 
   emitSection() {
-    const d = Difficulty.at(this.x);
+    const d = this.depth(this.x);
     if (this.x < this.opening || this.streak >= Difficulty.hardStreak(d)) {
       this.emitCorridor(this.x < this.opening ? 1 : lerp(0.7, 0.35, d), this.x >= this.opening);
       return;
@@ -1387,7 +1406,7 @@ class LevelGenerator {
     // Of a few fair sections, lay the one that best keeps to the difficulty of this distance,
     // is least like the ones before it, and leaves no screen without something to jump to.
     // One is tried per call, so that no single frame does all the work.
-    if (!this.tries) this.guide = d > 0.015 && this.unguided >= 4 && this.rng.chance(0.4);
+    if (!this.tries) this.guide = !this.haunted && d > 0.015 && this.unguided >= 4 && this.rng.chance(0.4);
     const name = this.choosePattern(d), b = this.builder();
     b.gap(Difficulty.lead(d));
     const from = b.cx;
@@ -1527,6 +1546,14 @@ class World {
   }
   /** Returns the world x of the boss gate. */
   callBoss(x) { this.rewrite(x); return this.gen.emitApproach(); }
+  /** Easier terrain, while something is haunting the runner. Returns where it starts. */
+  haunt(x) {
+    this.gen.haunted = true;
+    this.rewrite(x);
+    const from = this.gen.x;
+    this.gen.emitCorridor(0.9);
+    return from;
+  }
   endBoss(x) {
     this.rewrite(x);
     this.gen.arena = false;
@@ -1580,6 +1607,7 @@ class Player {
     this.trail = new Float32Array(24);
     this.trail.fill(y);
     this.trailTick = 0;
+    this.twist = false;        // drawn the other way up without having switched
     this.reflectReady = false; // true while this switch's window is still open
   }
   /** Where the player was `ticks` ago. */
@@ -1608,7 +1636,8 @@ class Player {
     const wasAirborne = this.surface === 0;
     const death = levels ? this.glide(levels) : CollisionSystem.step(this, env, 0);
     const landed = wasAirborne && this.surface !== 0;
-    this.flip += clamp(this.g - this.flip, -DT * 15, DT * 15);
+    const turn = this.twist ? -this.g : this.g;
+    this.flip += clamp(turn - this.flip, -DT * 15, DT * 15);
     this.run += Math.max(speed, 105) * DT / 13;
     this.squash = landed ? 1 : Math.max(0, this.squash - DT * 7);
     this.flash = Math.max(0, this.flash - DT * 5);
@@ -2041,15 +2070,19 @@ Boss.SETTLE = 0.35;
  */
 class EncounterManager {
   constructor() { this.reset(); }
-  reset() { this.index = 0; this.charge = 0; this.flowers = 0; this.duels = 0; this.rival = null; this.calm = 0; this.gateX = 0; this.lineup = new Lineup(new RNG(Math.floor(Math.random() * 2 ** 31))); }
+  reset() { this.index = 0; this.charge = 0; this.flowers = 0; this.duels = 0; this.rival = null; this.calm = 0; this.gateX = 0; this.lineup = new Lineup(new RNG(Math.floor(Math.random() * 2 ** 31))); this.nextHaunt(); }
+  /** How long until the next enemy that haunts the runner, in seconds of running. */
+  nextHaunt() { this.hauntIn = trying ? 3 : HAUNTS.length ? new RNG(Math.floor(Math.random() * 2 ** 31)).range(...HAUNTS[0].haunt.every) * 0.6 : Infinity; }
   risk(amount) { this.charge = Math.min(1, this.charge + amount); }
 
   update(game, dx) {
     const p = game.player;
     if (game.phase === 'run') {
+      if (trying) this.charge = this.flowers = 0;            // nobody else gets in the way of a trial
       this.charge = Math.min(1, this.charge + dx / bossMeter(this.index, game.speed));
+      if (!game.haunt && !game.rescuing && p.x >= this.calm && (this.hauntIn -= DT) <= 0) this.haunt(game);
       const rival = this.flowers >= CONFIG.FLOWERS ? game.party.rival : null;
-      if ((rival || this.charge >= 1) && !game.rescuing && p.x >= this.calm) {
+      if ((rival || this.charge >= 1) && !game.rescuing && !game.haunt && p.x >= this.calm) {
         this.rival = rival;                      // a duel goes first; the boss can wait
         this.gateX = game.world.callBoss(p.x);
         game.phase = 'approach';
@@ -2062,6 +2095,13 @@ class EncounterManager {
       game.boss = null;
       game.ui.boss(null);
     }
+  }
+  /** Let in one of the enemies that keep pace with the runner, if it is time for any. Not when a fight is nearly due. */
+  haunt(game) {
+    const d = Difficulty.at(game.player.x), fits = HAUNTS.filter(e => trying ? e === trying : d >= e.haunt.min && !e.trial);
+    if (!fits.length || this.charge > 0.75 || this.flowers >= CONFIG.FLOWERS) { this.hauntIn = 5; return; }
+    const e = fits[Math.floor(Math.random() * fits.length)];
+    game.haunt = Object.assign(e.haunt.begin(game, game.world.haunt(game.player.x)), { type: e.haunt });
   }
   /** Boss or rival beaten: new terrain starts just out of view. */
   clear(game) {
@@ -2326,6 +2366,7 @@ class AudioSystem {
       case 'up': T(240, 520, 0.1, 'square', 0.035); break;
       case 'down': T(520, 240, 0.1, 'square', 0.035); break;
       case 'spring': T(260, 920, 0.16, 'triangle', 0.13); T(520, 1500, 0.12, 'square', 0.03, 0.03); break;
+      case 'squish': T(420, 130, 0.09, 'sine', 0.16); T(240, 980, 0.17, 'triangle', 0.12, 0.05); break;
       case 'creak': N(1500, 500, 0.12, 0.09, 'bandpass'); T(170, 120, 0.12, 'sawtooth', 0.025); break;
       case 'crumble': N(1800, 160, 0.3, 0.2, 'lowpass'); T(110, 45, 0.18, 'triangle', 0.09); break;
       case 'land': N(700, 200, 0.05, 0.07); T(120, 60, 0.06, 'triangle', 0.09); break;
@@ -2531,7 +2572,7 @@ class UIManager {
   tick(dt) { if (this.noticeTimer > 0 && (this.noticeTimer -= dt) <= 0) this.el('notice').classList.remove('show'); }
   clearNotice() { this.noticeTimer = 0; this.el('notice').classList.remove('show'); }
 
-  best(best) { this.text('title-best', 'BEST ' + this.metres(best)); }
+  best(best) { this.text('title-best', trying ? 'TRYING OUT: ' + trying.name.toUpperCase().replace('-', ' ') : 'BEST ' + this.metres(best)); }
   title(best) { this.best(best); this.show('title'); }
   levels(choice) {
     this.text('level-tier', 'TIER ' + ROMAN[choice.tier]);
@@ -3177,6 +3218,7 @@ class Renderer {
     this.layer(x => b.far[roomAt(x)], b.farW, 0.2, cam);
     this.layer(x => b.mid[roomAt(x)], b.midW, 0.45, cam);
 
+    if (game.haunt) game.haunt.type.draw(this, game.haunt, game, t);
     const segs = game.world.segments;
     for (const s of this.owned) if (!segs.includes(s)) { SegmentPainter.release(s); this.owned.delete(s); }
     for (const s of segs) {
@@ -3195,6 +3237,7 @@ class Renderer {
     this.friends(game, px - cam);
     if (game.state !== 'dying' && game.state !== 'over') this.player(p, px - cam, py, game);
     this.shots(game, cam, alpha, t, false);
+    for (const s of segs) for (const h of s.hazards) { const k = ENEMY_HAZARDS[h.kind]; if (k && k.overlay && !h.taken) { h.place(px); k.overlay(this, h, t); } }
     for (const q of game.particles.pool) {
       if (q.life <= 0) continue;
       const s = q.life < q.max * 0.35 ? Math.max(1, q.size - 1) : q.size;
@@ -3494,16 +3537,21 @@ class Renderer {
  * CrimsonEnemies. It is given KIT and returns everything there is to know about that enemy. Only `name` is a must:
  *   name       also settles the order they are added in, so it never depends on which file loads first
  *   sizes      { kind: { w, h } } for those that are a plain Enemy: see SectionBuilder.enemy
- *   hazards    { kind: { draw(view, h, x, t), tick(game, h, sprung), weight } } things that hurt. x is on screen. Leave
- *              out draw if something else draws it
+ *   hazards    { kind: { draw(view, h, x, t), tick(game, h, sprung), overlay(view, h, t), weight } } things that hurt. x is
+ *              on screen. Leave out draw if something else draws it. overlay is for a warning drawn over everything.
+ *              One that can be landed on has `bounce`, and calls game.onBounce when it is
  *   movers     { kind: { draw(view, m, x, px, t), tick(game, m), path(m, px), weight } } things that are solid
  *   build      { method } added to SectionBuilder, to be called by patterns
  *   patterns   { name: { min, weight(d), build(b), feel, rooms } } see PATTERNS, FEEL and ROOMS
  *   obstacle   (b, side) => {} if it will also do as one obstacle among others in a gauntlet
  *   sprites    () => ({ name: canvas }) added to view.art
+ *   haunt      { min, every, begin, press, tick, draw } for one that keeps pace with the runner and meddles with the switch
+ *              instead of standing in the way: see enemies/undertow.js. The terrain is gentler until it goes
+ *   trial      true if it is not in the game yet: it only turns up when the page is opened with ?try= and its name
  *   sounds     { name(T, N, x) } for game.audio.play. T is a tone and N is noise: see AudioSystem
  * `weight`, for a hazard or mover, is how much it stands out when the generator looks for variety.
  * The validator has to agree with the game, so where an enemy is may depend on the runner's x and nothing else.
+ * (The copycat is the one exception: CollisionSystem.step works out where it is for each body.)
  */
 const ENEMIES = [], ENEMY_HAZARDS = {}, ENEMY_MOVERS = {};
 
@@ -3516,6 +3564,7 @@ function addNew(to, from, what, who) {
 }
 function addEnemy(e) {
   ENEMIES.push(e);
+  if (e.haunt) HAUNTS.push(e);
   addNew(Enemy.TYPES, e.sizes, 'size', e.name);
   addNew(ENEMY_HAZARDS, e.hazards, 'hazard', e.name);
   addNew(ENEMY_MOVERS, e.movers, 'mover', e.name);
@@ -3528,6 +3577,7 @@ function addEnemy(e) {
     if (e.movers[kind].weight) DISTINCT.push({ kind, weight: e.movers[kind].weight, mover: true });
     if (e.movers[kind].path) MOVER_PATHS[kind] = e.movers[kind].path;
   }
+  if (e.trial) return;                        // its patterns can be built, but are never chosen
   for (const name in e.patterns) {
     const p = e.patterns[name];
     PATTERN_NAMES.push(name);
@@ -3601,6 +3651,9 @@ const made = list => (list || []).map(make => make(KIT)), byName = (a, b) => (a.
 made(globalThis.CrimsonEnemies).sort(byName).forEach(addEnemy);
 made(globalThis.CrimsonBosses).sort((a, b) => a.order - b.order).forEach(addBoss);
 made(globalThis.CrimsonRivals).sort(byName).forEach(addRival);
+/** Runs with one enemy and nothing else, starting where it would first turn up. They never set a best. */
+const tryOut = name => { trying = ENEMIES.find(e => e.name === name) || null; };
+if (typeof location !== 'undefined') tryOut(new URLSearchParams(location.search).get('try'));
 
 /* ================================================================= 12. GAME */
 
@@ -3641,7 +3694,7 @@ class Game {
   begin(world, at = 0) {
     this.world = world;
     this.player = new Player(at, world.levels(at).floor - HH);
-    this.boss = null; this.phase = 'run'; this.speed = 0; this.cause = 0; this.queued = false; this.acc = 0;
+    this.boss = null; this.haunt = null; this.chain = 0; this.chainEnd = 0; this.phase = 'run'; this.speed = 0; this.cause = 0; this.queued = false; this.acc = 0;
     this.rescue = 0; this.rescuing = false; this.hold = 0; this.runPace = this.pace;
     this.stats = { bosses: 0, counters: 0, bonus: 0 };
     this.distance = at / CONFIG.UNITS_PER_M;
@@ -3668,6 +3721,10 @@ class Game {
   }
 
   startRun(seed) {
+    if (trying && !this.level) {
+      const min = Math.max(0, ...Object.values(trying.patterns || {}).map(p => p.min), trying.haunt ? trying.haunt.min : 0);
+      this.level = { boss: -1, tier: Math.min(10, Math.ceil(min * 10) + 2), friends: CONFIG.MAX_FRIENDS };
+    }
     const level = this.level, at = level ? Difficulty.startOf(level.tier) : 0;
     this.begin(World.fresh(seed === undefined ? this.newSeed() : seed, at), at);
     if (level) {
@@ -3753,11 +3810,34 @@ class Game {
     this.audio.play('shave');
     this.particles.burst((x + this.player.x) / 2, (y + this.player.y) / 2, 8, 110, [PAL.g4, PAL.t3], 0.25, 2, 0);
   }
+  /** Daisies call the next rival. With nobody left to duel, they hurry the boss instead. */
+  addFlowers(n) {
+    const e = this.encounters;
+    if (this.phase !== 'run') return;
+    if (this.party.rival) e.flowers = Math.min(CONFIG.FLOWERS, e.flowers + n);
+    else e.risk(CONFIG.BLOSSOM_CHARGE * n);
+  }
+  /** An enemy landed on. Several in quick succession are a chain, which earns daisies. */
+  onBounce(h) {
+    const p = this.player, y = p.y - p.g * 30;
+    this.chain = this.clock <= this.chainEnd ? this.chain + 1 : 1;
+    this.chainEnd = this.clock + CONFIG.CHAIN_TIME;
+    const n = this.chain, paid = n >= CONFIG.CHAIN_FROM;
+    this.reward(CONFIG.SHAVE_BONUS, CONFIG.SHAVE_CHARGE, n > 1 ? `CHAIN ${n} ` : 'BOUNCE ', p.x, y);
+    this.audio.play('squish');
+    this.particles.burst(h.cx, h.cy, 14, 120, [PAL.f1, PAL.f2, '#ffffff'], 0.4, 3, 160);
+    if (!paid) return;
+    this.addFlowers(1);
+    this.popup('+1 DAISY', p.x, y - 13);
+    this.teach('chain', 'CHAIN', `FROM ${CONFIG.CHAIN_FROM} IN A ROW, EACH EARNS A DAISY`);
+    this.audio.play('bloom');
+    this.particles.burst(h.cx, h.cy, 14, 100, ['#ffffff', PAL.g3, PAL.g4], 0.5, 2, 60);
+  }
   onBlossom(h) {
     h.taken = true;
-    const duels = !!this.party.rival, e = this.encounters;
-    this.reward(CONFIG.BLOSSOM_BONUS, duels ? 0 : CONFIG.BLOSSOM_CHARGE, '', h.cx, h.cy - 10);
-    if (duels && !e.rival && e.flowers < CONFIG.FLOWERS) { e.flowers++; this.teach('daisy', 'DAISY', `${CONFIG.FLOWERS} OF THEM CALL A RIVAL TO A DUEL`); }
+    this.reward(CONFIG.BLOSSOM_BONUS, 0, '', h.cx, h.cy - 10);
+    this.addFlowers(1);
+    if (this.party.rival) this.teach('daisy', 'DAISY', `${CONFIG.FLOWERS} OF THEM CALL A RIVAL TO A DUEL`);
     this.audio.play('bloom');
     this.particles.burst(h.cx, h.cy, 16, 100, ['#ffffff', PAL.g3, PAL.g4], 0.5, 2, 60);
   }
@@ -3872,8 +3952,9 @@ class Game {
     this.rescue -= DT;
     if (this.rescue > 0) return;
     const d = Difficulty.at(this.player.x);
+    this.ahead.aim = this.player.aim;
     this.ahead.beginAcross(this.world.segments, this.player.x, 1.2, Difficulty.speed);
-    if (this.validator.search([Plan.from(this.player)], this.ahead, { gap: 0.25, jitter: Difficulty.jitterTicks(d), pad: CONFIG.HAZARD_PAD, states: 120 }).ok) this.rescuing = false;
+    if (this.validator.search([Plan.from(this.player)], this.ahead, { gap: this.haunt ? CONFIG.GAP_HAUNTED : 0.25, jitter: Difficulty.jitterTicks(d), pad: CONFIG.HAZARD_PAD, states: 120 }).ok) this.rescuing = false;
     else { this.rescue = 0.1; this.shatter(this.speed * 0.5); }
   }
 
@@ -3948,8 +4029,7 @@ class Game {
     const p = this.player, w = this.world;
     if (this.queued) {
       this.queued = false;
-      p.switchGravity();
-      this.audio.play(p.g < 0 ? 'up' : 'down');
+      if (!this.haunt || !this.haunt.type.press(this, this.haunt)) { p.switchGravity(); this.audio.play(p.g < 0 ? 'up' : 'down'); }
       for (let i = 0; i < 10; i++) this.particles.add(p.x + (i - 5) * 1.6, p.y - p.g * HH, (Math.random() - 0.5) * 60 - 20, -p.g * (20 + Math.random() * 70), 0.32, 2, i % 3 ? PAL.t2 : PAL.t3, 0);
     }
     this.speed = w.speedAt(p.x);
@@ -3970,6 +4050,7 @@ class Game {
     }
     this.tickPlatforms(sprung);
     this.tickCreatures(sprung);
+    if (this.haunt && !this.haunt.type.tick(this, this.haunt)) { this.haunt = null; p.twist = false; w.gen.haunted = false; this.encounters.nextHaunt(); }
     this.party.update(p, this.speed);
     if (this.projectiles.update(this, dx) && this.phase === 'boss' && !this.rescuing) { this.strike(DEATH.SHOT); if (this.state !== 'play') return; }
     if (this.boss) {
@@ -4134,7 +4215,7 @@ function boot() {
   return game;
 }
 
-const API = { CONFIG, DEATH, Difficulty, World, Game, Boss, Plan, Env, TravelEnv, ArenaEnv, TrajectoryValidator, CollisionSystem, SectionBuilder, ENEMIES, Projectile, PATTERNS, BOSS_TYPES, DUELS, duelType, SONGS, SCALES, Solid, AudioSystem, MOVES, Lineup, Party, RNG, ROSTER, HW, HH };
+const API = { CONFIG, DEATH, Difficulty, World, Game, Boss, Plan, Env, TravelEnv, ArenaEnv, TrajectoryValidator, CollisionSystem, SectionBuilder, ENEMIES, tryOut, Projectile, PATTERNS, BOSS_TYPES, DUELS, duelType, SONGS, SCALES, Solid, AudioSystem, MOVES, Lineup, Party, RNG, ROSTER, HW, HH };
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 else window.CrimsonVault = Object.assign(API, { game: boot() });
 })();

@@ -2,7 +2,9 @@
 
 [Bestiary](../../BESTIARY.md) · [Enemies](enemies.md) · [Traps](traps.md) · [Bosses](bosses.md) · [Rivals](rivals.md)
 
-These appear while you are running. They can't be killed, and touching one costs a life (Puffcaps are the exception, if you land on them).
+These appear while you are running, and touching one costs a life. Three can be beaten: land on a [Puffcap](#puffcap) or [Spike](#spike), or break free of the [Undertow](#undertow) three times.
+
+**Chains:** bounce on several enemies within 2.5 seconds of each other and it counts as a chain. The third in a row earns a daisy, and so does every one after it. With no rivals left to duel, it brings the next boss closer instead.
 
 "From" is where an enemy can first turn up. It is rare at first and becomes more common over the next few hundred metres.
 
@@ -12,7 +14,7 @@ These appear while you are running. They can't be killed, and touching one costs
 
 - **From:** 50 m
 - **What it does:** Walks a short stretch of walkway, or floats in a row over a drop.
-- **What to do:** Land on it to bounce (+5 m). Touching it any other way hurts.
+- **What to do:** Land on it to bounce (+5 m, and it counts towards a chain). Touching it any other way hurts.
 
 ## Snapshell
 
@@ -23,6 +25,16 @@ These appear while you are running. They can't be killed, and touching one costs
 - **From:** 130 m
 - **What it does:** Ambles about until you get near, tucks into its shell, spins away faster than you run, hits a wall and comes straight back.
 - **What to do:** Switch sides as it rebounds. The wall it hits is in your way too.
+
+## Spike
+
+| Holding a ball up | Thrown |
+|---|---|
+| <img src="images/spike-1-holds.png" alt="Holding a ball up" width="240"> | <img src="images/spike-2-throws.png" alt="A spiked ball rolling along the walkway" width="240"> |
+
+- **From:** 180 m
+- **What it does:** Stands still and throws spiked balls. They fall whichever way his own gravity points, then roll along his walkway towards you. Later he throws two, with spikes on the other side in between.
+- **What to do:** Switch sides for each ball. Once his hands are empty, land on him to bounce (+5 m, and it counts towards a chain).
 
 ## Powder Imp
 
@@ -61,6 +73,16 @@ These appear while you are running. They can't be killed, and touching one costs
 - **From:** 620 m
 - **What it does:** Looks like a platform. It wakes when you reach it, and bites along its top and underside a moment later.
 - **What to do:** Leave before it snaps shut.
+
+## Undertow
+
+| Holding you down | After one switch |
+|---|---|
+| <img src="images/undertow-1-holds.png" alt="Its beam covers the player's walkway" width="360"> | <img src="images/undertow-2-short.png" alt="The beam is short and the player is upside down on the same walkway" width="360"> |
+
+- **From:** 890 m, and never while another fight is close. The terrain is gentler while it is here.
+- **What it does:** As tall as the corridor, it keeps pace ahead of you and covers your walkway with a beam of dark. Switch once and you only turn over on the spot, while the beam shortens for 0.9 seconds.
+- **What to do:** Switch again while the beam is short to get across. Each crossing breaks a seal and leaves you free for about a second. Break all three for 3 daisies and +20 m, or it leaves by itself after 40 seconds.
 
 ## Scarab
 

@@ -10,7 +10,7 @@ Every enemy, trap, boss and rival in the game: what it does, and how to survive 
 |:---:|:---:|:---:|:---:|
 | <a href="docs/bestiary/enemies.md#puffcap"><img src="docs/bestiary/images/puffcap.png" alt="Puffcap" width="170"></a><br>[Puffcap](docs/bestiary/enemies.md#puffcap) | <a href="docs/bestiary/enemies.md#snapshell"><img src="docs/bestiary/images/snapshell-1-walks.png" alt="Snapshell" width="170"></a><br>[Snapshell](docs/bestiary/enemies.md#snapshell) | <a href="docs/bestiary/enemies.md#powder-imp"><img src="docs/bestiary/images/powder-imp-1-lit.png" alt="Powder Imp" width="170"></a><br>[Powder Imp](docs/bestiary/enemies.md#powder-imp) | <a href="docs/bestiary/enemies.md#stoneface-falling"><img src="docs/bestiary/images/stoneface-1-warns.png" alt="Stoneface, falling" width="170"></a><br>[Stoneface, falling](docs/bestiary/enemies.md#stoneface-falling) |
 | <a href="docs/bestiary/enemies.md#gargoyle"><img src="docs/bestiary/images/gargoyle.png" alt="Gargoyle" width="170"></a><br>[Gargoyle](docs/bestiary/enemies.md#gargoyle) | <a href="docs/bestiary/enemies.md#mimic"><img src="docs/bestiary/images/mimic-1-asleep.png" alt="Mimic" width="170"></a><br>[Mimic](docs/bestiary/enemies.md#mimic) | <a href="docs/bestiary/enemies.md#scarab"><img src="docs/bestiary/images/scarab.png" alt="Scarab" width="170"></a><br>[Scarab](docs/bestiary/enemies.md#scarab) | <a href="docs/bestiary/enemies.md#stoneface-pounding"><img src="docs/bestiary/images/stoneface-pounding-1-up.png" alt="Stoneface, pounding" width="170"></a><br>[Stoneface, pounding](docs/bestiary/enemies.md#stoneface-pounding) |
-| <a href="docs/bestiary/enemies.md#wraith"><img src="docs/bestiary/images/wraith.png" alt="Wraith" width="170"></a><br>[Wraith](docs/bestiary/enemies.md#wraith) | <a href="docs/bestiary/enemies.md#watcher"><img src="docs/bestiary/images/watcher.png" alt="Watcher" width="170"></a><br>[Watcher](docs/bestiary/enemies.md#watcher) |  |  |
+| <a href="docs/bestiary/enemies.md#wraith"><img src="docs/bestiary/images/wraith.png" alt="Wraith" width="170"></a><br>[Wraith](docs/bestiary/enemies.md#wraith) | <a href="docs/bestiary/enemies.md#watcher"><img src="docs/bestiary/images/watcher.png" alt="Watcher" width="170"></a><br>[Watcher](docs/bestiary/enemies.md#watcher) | <a href="docs/bestiary/enemies.md#spike"><img src="docs/bestiary/images/spike-1-holds.png" alt="Spike" width="170"></a><br>[Spike](docs/bestiary/enemies.md#spike) | <a href="docs/bestiary/enemies.md#undertow"><img src="docs/bestiary/images/undertow-1-holds.png" alt="Undertow" width="170"></a><br>[Undertow](docs/bestiary/enemies.md#undertow) |
 
 ## [Bosses](docs/bestiary/bosses.md)
 
@@ -47,11 +47,17 @@ Each file holds the enemy's size, movement, artwork, sounds and the terrain it a
 | Puffcap | [enemies/puffcap.js](enemies/puffcap.js) |
 | Scarab | [enemies/scarab.js](enemies/scarab.js) |
 | Snapshell | [enemies/snapshell.js](enemies/snapshell.js) |
+| Spike | [enemies/spike.js](enemies/spike.js) |
 | Stoneface, falling and pounding | [enemies/stoneface.js](enemies/stoneface.js) |
+| Undertow | [enemies/undertow.js](enemies/undertow.js) |
 | Watcher | [enemies/watcher.js](enemies/watcher.js) |
 | Wraith | [enemies/wraith.js](enemies/wraith.js) |
 
 In each file, `patterns` says where the enemy turns up. `min` is how hard the game has to be first, from 0 to 1 (not metres), `weight` is how common it is, and `rooms` lists the rooms that favour it.
+
+Two more are on trial, and don't turn up in normal runs: the Copycat ([enemies/copycat.js](enemies/copycat.js)) and the Hound ([enemies/hound.js](enemies/hound.js)). Delete the `trial: true` line in a file to let that enemy into the game.
+
+To try any one enemy on its own, add `?try=` and its `name` to the game's address, such as `?try=copycat`. These runs never set a best.
 
 ### Bosses
 
@@ -103,6 +109,6 @@ The rest is in [game.js](game.js). Update these pages when you change any of the
 | Shots that several bosses and rivals use | `Projectile.KINDS` |
 | Duel health and pace | `duelType` |
 | Which boss comes next | `Lineup` |
-| Boss timing, daisies, friends and bonuses | `CONFIG` |
+| Boss timing, daisies, chains, friends and bonuses | `CONFIG` |
 
 To practise a particular boss, press **PRACTICE** or type `PROCEED` on the title screen.

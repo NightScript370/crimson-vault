@@ -26,16 +26,13 @@
     if (game.nearing(h.x0)) game.teach('puffcap', 'PUFFCAP', 'LAND ON IT TO BOUNCE');
     if (!sprung || Math.abs(h.cx - p.x) > 24 || Math.abs(h.cy - p.y) > 32) return;
     h.taken = true; h.squashed = game.clock;
-    game.reward(CONFIG.SHAVE_BONUS, CONFIG.SHAVE_CHARGE, 'BOUNCE ', p.x, p.y - p.g * 30);
-    game.audio.play('squish');
-    game.particles.burst(h.cx, h.cy, 14, 120, [PAL.f1, PAL.f2, '#ffffff'], 0.4, 3, 160);
+    game.onBounce(h);
   }
 
   return {
     name: 'puffcap',
     sizes: { puffcap: { w: 26, h: 20 } },
     hazards: { puffcap: { draw, tick, weight: 2 } },
-    sounds: { squish(T) { T(420, 130, 0.09, 'sine', 0.16); T(240, 980, 0.17, 'triangle', 0.12, 0.05); } },
     build: {
       /** A puffcap on a walkway, or floating at height `y`. */
       puffcap(side, y, amp = 0) {
