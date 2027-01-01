@@ -243,6 +243,8 @@ function createCrimsonAudio(Storage, clamp) {
 
   /** A recording for each rival's duel, by name: { file, gain, end }. Filled in from the files in rivals/. */
   const THEMES = {};
+  // The recordings are not in the repository. A copy of the game on your own computer looks for them beside it; the live one, here.
+  const THEME_HOST = 'https://deltarun.nightscri.pt/';
 
   /**
    * Plays those recordings, one at a time, through one media element: they stream, so a long one costs no memory.
@@ -257,13 +259,15 @@ function createCrimsonAudio(Storage, clamp) {
       this.fade = ctx.createGain(); this.fade.gain.value = 0;
       // A page opened straight from disk may play a file, but not pass it through the mixer.
       this.direct = location.protocol === 'file:';
+      this.from = this.direct || ['localhost', '127.0.0.1'].includes(location.hostname) ? document.baseURI : THEME_HOST;
+      if (!this.direct) el.crossOrigin = 'anonymous';          // or the mixer would only hear silence from another site
       if (!this.direct) ctx.createMediaElementSource(el).connect(this.fade).connect(out);
     }
     /** Get a recording ready. Never interrupts one that is playing. */
     cue(who) {
       if (this.who || who === this.loaded || !THEMES[who] || this.broken.has(who)) return;
       clearTimeout(this.stopping);
-      this.loaded = who; this.el.src = THEMES[who].file; this.el.load();
+      this.loaded = who; this.el.src = new URL(THEMES[who].file, this.from).href; this.el.load();
     }
     /** Called many times a second. who: whose recording to play, or null. Returns whether it is playing. */
     play(who, hush, volume) {

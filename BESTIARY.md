@@ -129,3 +129,5 @@ The rest is in [game.js](game.js). Update these pages when you change any of the
 | Boss timing, daisies, chains, friends and bonuses | `CONFIG` |
 
 To practise a particular boss, press **PRACTICE** or type `PROCEED` on the title screen.
+
+The artists behind the rival themes are listed in [CREDITS.md](CREDITS.md).

@@ -24,7 +24,9 @@ The simultaneous test fires three explosions, a heavy shot, a switch and the ref
 
 ## Rival themes
 
-Each duel plays its recording from `rivals/`, from the start, and loops. The recordings stream through the same mixer as everything else, so the Music slider, mute, pause and warning ducking all apply. If one is missing or not ready, the written duel music plays instead.
+The artists are listed in [CREDITS.md](../CREDITS.md).
+
+Each duel plays its recording from the start, and loops. The recordings are not in the repository: a local copy of the game looks in `rivals/`, and the live one at `deltarun.nightscri.pt`, which has to send `Access-Control-Allow-Origin` for the mixer to use them. The recordings stream through the same mixer as everything else, so the Music slider, mute, pause and warning ducking all apply. If one is missing or not ready, the written duel music plays instead.
 
 The files range from −15.6 to −7.8 LUFS. The `gain` in each rival's file brings them all to about −21 LUFS before the mixer. Clover, Kris, Noelle and Ralsei end in silence, so their `end` loops them before it.
 

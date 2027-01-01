@@ -3,7 +3,7 @@ const pw = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const assert = require('node:assert/strict');
 const errors = [];
 const { THEMES, DUELS } = require('../game');
-for (const name in DUELS) assert.ok(THEMES[name] && require('fs').existsSync(THEMES[name].file), name + ' has no theme');
+for (const name in DUELS) assert.ok(THEMES[name]?.file, name + ' has no theme');
 (async () => {
   const browser = await pw.chromium.launch({ headless: true }); try {
     const page = await browser.newPage({ viewport: { width: 720, height: 540 } });
